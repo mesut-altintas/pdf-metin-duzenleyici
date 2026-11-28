@@ -51,6 +51,32 @@ sayısında kullanılır. Testler `tests/js/imza.test.cjs`, `tests/js/liste.test
 - Sonuç en çok 1000 piksele küçültülür (yerel depoya da sığsın).
 - Koyu iz bulunamazsa: "Fotoğrafta koyu bir iz bulunamadı…" — dosya eklenmez.
 
+## Sayfalar arası: taşıma ve kopyalama (1.22)
+
+Kullanıcı (29.11.2026): imza sayfalar arasında taşınamıyordu; "ikisini de yap" (sürükleyerek
+taşıma + başka sayfalara kopyalama). Resimler için de aynı.
+
+- **Sürükleme:** taşırken başka sayfanın üstüne gelinirse resim o sayfaya geçer. İşaretçi
+  `#sayfalar`'a bağlanır (resim sayfa değiştirince bağ kopmasın); bu yüzden bırakınca gelen
+  tıklama kabın kendisine düşer ve yutulur (`resimDokunusu`, yalnız `e.target === #sayfalar`).
+  Ekranın üst / alt kenarında (telefonda alttaki panelin üstünde) sayfa kendiliğinden kayar.
+- **Gerçek boy korunur:** bütün sayfalar ekranda aynı ende çizildiği için oran sayfanın pt
+  boyundan (`sayfaBilgi.pt`); `ResimGeo.baskaSayfaya`. Dik → yatay sayfada imza ekranda küçülür
+  (tarayıcıda ölçüldü: 111 → 78 piksel = 595 / 842).
+- **Ayar penceresi:** sayfa seçimi; "Başka sayfalara da ekle" — bütün sayfalara ya da "1-3, 5"
+  gibi seçilenlere aynı yere kopya, olan sayfa atlanır ("2 sayfaya eklendi. 1 sayfada zaten
+  vardı."); "Bütün sayfalardan kaldır (N)". Kopya ayrı bir resimdir (tek tek taşınır, kaldırılır);
+  aynı kaynağı paylaşanlar "kopya" sayılır.
+- **Bir kez gönderim:** pişirme önbelleği kaynak + ayar başına ortak; kopyalar aynı Blob'u
+  paylaşır, sunucuya bir dosya gider, öbürleri `dosya` ile bağlanır (tarayıcıda ölçüldü: üç
+  yerleşim, bir `resim_r1` alanı).
+- **PDF'te bir kez:** PyMuPDF aynı resmi PDF'e bir nesne olarak yazar (ölçüldü: 30 sayfaya aynı
+  PNG → tek resim nesnesi; 1 sayfada 21,9 KB, 30 sayfada 32 KB).
+- **Sınırlar:** en çok 20 **farklı** resim (içerikten), kopyalar dahil en çok 200 yerleşim
+  (`motor.AZAMI_RESIM`, `AZAMI_YERLESIM`; arayüz ve değişiklik listesi aynı).
+- Kullanım kaydında `imza` ve `resim` yerleşim sayısıdır: her sayfadaki paraf ayrı sayılır.
+- Değişiklik listesinde her kopya kendi kaynağıyla yazılır (dosya büyür; yükleme sınırı 30 MB).
+
 ## Sınırlar (bilerek açık)
 
 - Fotoğrafın kenarında koyu bir şey (masa kenarı, parmak, gölge şeridi) varsa o da imzaya

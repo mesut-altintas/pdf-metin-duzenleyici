@@ -299,7 +299,8 @@
   $('#sayfalar').addEventListener('click', (e) => {
     if (e.target.closest('.ekleme')) return;          // sürükleme / düzenleme kendi dinleyicisinde
     if (e.target.closest('.resim-ek')) return;        // resmin kendi dinleyicisi var
-    if (resimDokunusu) { resimDokunusu = false; return; }   // resmi bırakınca #sayfalar'a düşen tıklama
+    // Resmi bırakınca gelen tıklama, işaretçi #sayfalar'a bağlı olduğu için kabın kendisine düşer.
+    if (resimDokunusu && e.target === e.currentTarget) { resimDokunusu = false; return; }
     if (resimModu) { resmiYerlestir(e); return; }
     const isaret = e.target.closest('.paragraf-isaret');
     if (isaret && !eklemeModu) { paragrafPenceresi(isaret.dataset.par); return; }
