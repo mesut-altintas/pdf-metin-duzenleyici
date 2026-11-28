@@ -561,6 +561,7 @@ a.dugme { display: inline-block; text-decoration: none; }
 }
 .imza-araclar { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .renkler { display: flex; gap: 12px; flex-wrap: wrap; font-size: 13px; }
+.imza-dugmeler { display: flex; gap: 8px; }
 .renk { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .renk input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .renk-ornek { width: 18px; height: 18px; border-radius: 50%; box-shadow: 0 0 0 2px var(--yuzey), 0 0 0 3px var(--cizgi); }

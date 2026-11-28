@@ -1831,6 +1831,7 @@
   let imzaAlanEni = 0;
   let imzaSekme = 'ciz';
   let fotoImza = null;           // {kaynak, gen, yuk, en}
+  const IMZA_FOTO_EN_BUYUK = 1000;
 
   function imzaRengi() {
     const s = document.querySelector('input[name="imza-renk"]:checked');
@@ -1940,7 +1941,7 @@
   imzaTuval.addEventListener('pointerdown', (ev) => {
     if (ev.button > 0 || imzaCizgi) return;
     ev.preventDefault();
-    imzaTuval.setPointerCapture(ev.pointerId);
+    try { imzaTuval.setPointerCapture(ev.pointerId); } catch (_) { /* işaretçi artık yok: alan dışına taşmaz */ }
     const p = tuvalNoktasi(ev);
     const kalem = ev.pointerType === 'pen' && ev.pressure > 0;
     const g = kalem ? ImzaCiz.basinctan(ev.pressure) : ImzaCiz.kalinlik(0.5, null);
@@ -2013,16 +2014,18 @@
     ctx.drawImage(img, 0, 0);
     const v = ctx.getImageData(0, 0, c.width, c.height);
     ImzaCiz.zeminiDuzle(v.data, c.width, c.height);
-    ResimGeo.beyaziKaldir(v.data);
+    ImzaCiz.murekkebiAyir(v.data);
     const k = ImzaCiz.murekkepKutusu(v.data, c.width, c.height);
     if (!k) throw new Error('Fotoğrafta koyu bir iz bulunamadı. Beyaz kâğıda koyu kalemle atılmış imzayı yakından çekin.');
     ctx.putImageData(v, 0, 0);
     const p = ImzaCiz.payEkle(k, Math.round(Math.max(k.w, k.h) * 0.04), c.width, c.height);
+    // İmzaya 1000 piksel yeter (sayfada ~6 cm); küçük dosya tarayıcıda da saklanabilir.
+    const olcek = Math.min(1, IMZA_FOTO_EN_BUYUK / Math.max(p.w, p.h));
     const kes = document.createElement('canvas');
-    kes.width = p.w;
-    kes.height = p.h;
-    kes.getContext('2d').drawImage(c, p.x, p.y, p.w, p.h, 0, 0, p.w, p.h);
-    return { kaynak: kes.toDataURL('image/png'), gen: p.w, yuk: p.h, en: 0.25 };
+    kes.width = Math.max(1, Math.round(p.w * olcek));
+    kes.height = Math.max(1, Math.round(p.h * olcek));
+    kes.getContext('2d').drawImage(c, p.x, p.y, p.w, p.h, 0, 0, kes.width, kes.height);
+    return { kaynak: kes.toDataURL('image/png'), gen: kes.width, yuk: kes.height, en: 0.25 };
   }
 
   function imzaSekmeSec(sekme, odak = false) {

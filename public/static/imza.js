@@ -55,7 +55,7 @@
 
   /* Fotoğraf (RGBA, yerinde): kâğıt zemini beyaza çekilir. Fotoğrafta ışık düzgün değildir
    * (gölge, sarı ampul); zemin her karoda ayrı ölçülür (parlaklığın 90. yüzdeliği) ve karo
-   * merkezleri arasında doğrusal geçişle bölünür. Sonra ResimGeo.beyaziKaldir zemini saydam yapar. */
+   * merkezleri arasında doğrusal geçişle bölünür. Sonra murekkebiAyir zemini saydam yapar. */
   function zeminiDuzle(v, en, boy) {
     const karo = Math.max(16, Math.round(Math.max(en, boy) / 12));
     const kx = Math.ceil(en / karo);
@@ -104,6 +104,18 @@
     return v;
   }
 
+  /* Düzlenmiş fotoğraf (RGBA, yerinde): zemin saydam, mürekkep opak, arası kademeli. Fotoğrafta
+   * kâğıt dokusu ve sensör gürültüsü taramadakinden çoktur; ResimGeo.beyaziKaldir'in eşikleri
+   * (245 / 205) gürültüyü yarı saydam bırakıyordu (tarayıcıda ölçüldü, 29.11.2026). Burada 215
+   * ve üstü zemin, 150 ve altı mürekkep. */
+  function murekkebiAyir(v, zemin = 215, murekkep = 150) {
+    for (let i = 0; i < v.length; i += 4) {
+      const l = parlaklik(v, i);
+      v[i + 3] = l >= zemin ? 0 : l <= murekkep ? 255 : Math.round((255 * (zemin - l)) / (zemin - murekkep));
+    }
+    return v;
+  }
+
   /* Saydamlaştırılmış fotoğrafta mürekkebin kutusu: {x, y, w, h} piksel; iz yoksa null.
    * Resim 8×8'lik hücrelere bölünür; içinde en az %20 opak piksel olan hücre mürekkeptir.
    * Tek tük toz ve kâğıt dokusu (birkaç piksel) kutuyu büyütmez. Kutu her yandan bir hücre
@@ -145,7 +157,8 @@
     return kis((0.4 * cizimEni) / Math.max(1, alanEni), 0.05, 0.4);
   }
 
-  const disa = { RENKLER, KALEM, kalinlik, basinctan, cizgiKutusu, cizimVar, zeminiDuzle, murekkepKutusu, payEkle, sayfaEni };
+  const disa = { RENKLER, KALEM, kalinlik, basinctan, cizgiKutusu, cizimVar, zeminiDuzle, murekkebiAyir, murekkepKutusu,
+    payEkle, sayfaEni };
   if (typeof module !== 'undefined' && module.exports) module.exports = disa;
   else kok.ImzaCiz = disa;
 })(typeof window !== 'undefined' ? window : this);

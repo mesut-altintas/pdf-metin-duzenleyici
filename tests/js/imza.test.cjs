@@ -40,13 +40,16 @@ test('tek nokta imza sayılmaz', () => {
   assert.equal(I.cizimVar([{ noktalar: [{ x: 1, y: 1, g: 2 }] }, { noktalar: [{ x: 1, y: 1, g: 2 }, { x: 5, y: 1, g: 2 }] }]), true);
 });
 
-/* Fotoğraf benzeri: soldan sağa 150 → 235 gri kâğıt (gölge), ortada koyu (60) yatay çizgi. */
+/* Fotoğraf benzeri: soldan sağa 150 → 235 gri kâğıt (gölge), ±9 gürültü (sabit tohumlu),
+ * ortada koyu yatay çizgi. */
 function fotograf(en = 240, boy = 120) {
   const v = new Uint8ClampedArray(en * boy * 4);
+  let tohum = 7;
+  const gurultu = () => { tohum = (tohum * 1103515245 + 12345) % 2147483648; return Math.round((tohum / 2147483648 - 0.5) * 18); };
   for (let y = 0; y < boy; y++) {
     for (let x = 0; x < en; x++) {
       const i = (y * en + x) * 4;
-      const kagit = 150 + Math.round((85 * x) / (en - 1));
+      const kagit = 150 + Math.round((85 * x) / (en - 1)) + gurultu();
       const murekkep = y >= 55 && y < 63 && x >= 40 && x < 200;
       const d = murekkep ? Math.round(kagit * 0.4) : kagit;
       v[i] = d; v[i + 1] = d; v[i + 2] = Math.min(255, d + 4); v[i + 3] = 255;
@@ -68,21 +71,39 @@ function saydam(v, en, boy) {
   return { zemin: zeminSaydam / zemin, murekkep: murekkepOpak / murekkep };
 }
 
-test('gölgeli fotoğrafta kâğıt saydam olur, mürekkep kalır', () => {
+test('gölgeli, gürültülü fotoğrafta kâğıt saydam olur, mürekkep kalır', () => {
   const en = 240, boy = 120;
   const v = fotograf(en, boy);
   I.zeminiDuzle(v, en, boy);
-  G.beyaziKaldir(v);
+  I.murekkebiAyir(v);
   const s = saydam(v, en, boy);
-  assert.ok(s.zemin > 0.97, `zemin ${s.zemin}`);
+  assert.ok(s.zemin > 0.99, `zemin ${s.zemin}`);
   assert.equal(s.murekkep, 1);
 });
 
 test('zemin düzlenmeden gölgeli kâğıt kalır (düzlemenin gerekçesi)', () => {
   const en = 240, boy = 120;
   const v = fotograf(en, boy);
-  G.beyaziKaldir(v);
+  I.murekkebiAyir(v);
   assert.ok(saydam(v, en, boy).zemin < 0.5);
+});
+
+test('taramanın eşikleri fotoğraf gürültüsünü yarı saydam bırakır (ayrı ayırıcının gerekçesi)', () => {
+  const en = 240, boy = 120;
+  const v = fotograf(en, boy);
+  I.zeminiDuzle(v, en, boy);
+  G.beyaziKaldir(v);
+  assert.ok(saydam(v, en, boy).zemin < 0.9);
+});
+
+test('mürekkep ayırma: zemin, mürekkep ve arası', () => {
+  const piksel = (l) => new Uint8ClampedArray([l, l, l, 255]);
+  assert.equal(I.murekkebiAyir(piksel(230))[3], 0);
+  assert.equal(I.murekkebiAyir(piksel(215))[3], 0);
+  assert.equal(I.murekkebiAyir(piksel(150))[3], 255);
+  assert.equal(I.murekkebiAyir(piksel(40))[3], 255);
+  const ara = I.murekkebiAyir(piksel(180))[3];
+  assert.ok(ara > 0 && ara < 255, `${ara}`);
 });
 
 test('mürekkep kutusu tozu saymaz; iz yoksa null', () => {
