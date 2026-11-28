@@ -90,7 +90,8 @@ def test_dosya_adi_ve_hata_metni_kaydedilmez(app, ornek):
         kolonlar = {r[0] for r in cur.fetchall()}
     conn.close()
     assert kolonlar == {'id', 'zaman', 'kullanici', 'tur', 'basarili', 'hata', 'sayfa', 'boyut',
-                        'duzeltme', 'ekleme', 'uyari', 'sure_ms', 'belge', 'resim'}   # resim: sayı (1.17)
+                        'duzeltme', 'ekleme', 'uyari', 'sure_ms', 'belge', 'resim',   # resim: sayı (1.17)
+                        'imza'}                                                      # imza: sayı (1.21)
 
 
 def test_istemci_olaylari_ve_dogrulama(app):
@@ -190,3 +191,23 @@ def test_ekleme_sayilir(app, ornek):
     assert (son['tur'], son['duzeltme'], son.get('ekleme')) == ('uretildi', 0, 1)
     sayfa = ist.get('/yonetim/kullanim').get_data(as_text=True)
     assert 'Eklenen metin' in sayfa and '1 ekleme' in sayfa
+
+
+def test_imza_ayrica_sayilir(app, ornek):
+    """Kullanıcı kararı (29.11.2026): imza kullanım kaydında ayrıca sayılır (yalnız sayı).
+    Resim sayısı imzaları da içerir; `imza` yalnız gerçek `true` ise sayılır."""
+    from tests.test_motor import _dort_renk_png
+    ist = _giris(app)
+    veri = ornek('chrome-fatura.pdf')
+    kutu = {'sayfa': 1, 'x': 0.55, 'y': 0.05, 'w': 0.2, 'h': 0.1}
+    meta = [dict(kutu, id='r1', imza=True), dict(kutu, id='r2', y=0.3), dict(kutu, id='r3', y=0.5, imza='true')]
+    dosyalar = {f'resim_r{i}': (io.BytesIO(_dort_renk_png()), f'r{i}.png') for i in (1, 2, 3)}
+    r = ist.post('/api/uret', headers=_xhr(ist), data={
+        'pdf': (io.BytesIO(veri), 'a.pdf'), 'duzeltmeler': '[]', 'resimler': json.dumps(meta), **dosyalar})
+    assert r.status_code == 200, r.get_data(as_text=True)[:300]
+    son = vt.sorgu("SELECT tur, resim, imza FROM kullanim_olayi ORDER BY id DESC LIMIT 1")[0]
+    assert (son['tur'], son['resim'], son['imza']) == ('uretildi', 3, 1)
+    sayfa = ist.get('/yonetim/kullanim').get_data(as_text=True)
+    deger = {e: d for d, e in re.findall(r'<span class="deger">(\d+)</span><span class="etiket">([^<]+)</span>', sayfa)}
+    assert deger['Eklenen imza'] == '1'
+    assert '<th>İmza</th>' in sayfa and '1 imza' in sayfa

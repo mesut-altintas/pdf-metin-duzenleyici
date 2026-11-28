@@ -757,6 +757,9 @@ def test_resim_metnin_ustune_binerse_uyarir_metin_yerinde_kalir():
     sonuc, uyarilar = motor.uygula(veri, [], resimler=[_resim(kutu=(0.1, 0.15, 0.5, 0.1))])
     assert _harfler(sonuc) == once
     assert any('resim' in u and 'Altta kalan' in u for u in uyarilar)
+    # İmza (1.21) aynı yoldan eklenir; uyarı "imza" der.
+    _, uyarilar = motor.uygula(veri, [], resimler=[dict(_resim(kutu=(0.1, 0.15, 0.5, 0.1)), imza=True)])
+    assert any('eklenen imza' in u and 'Altta kalan' in u for u in uyarilar)
 
 
 def test_resim_dogrulamasi():

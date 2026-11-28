@@ -72,6 +72,8 @@ _SEMA = [
     "ALTER TABLE kullanim_olayi ADD COLUMN IF NOT EXISTS ekleme INTEGER",
     # 1.17: eklenen resim sayısı.
     "ALTER TABLE kullanim_olayi ADD COLUMN IF NOT EXISTS resim INTEGER",
+    # 1.21: eklenen imza sayısı (resim sayısının içinde; kullanıcı kararı 29.11.2026).
+    "ALTER TABLE kullanim_olayi ADD COLUMN IF NOT EXISTS imza INTEGER",
     # 1.9: hesap (ödeyen birim) ve aylık belge kotası (planlar.py, kota.py).
     # Hesap kullanıcıdan ayrı: ekip planında birden çok kullanıcı aynı hesaba bağlanır.
     """CREATE TABLE IF NOT EXISTS hesap (

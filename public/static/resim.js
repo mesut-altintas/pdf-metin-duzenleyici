@@ -54,9 +54,9 @@
 
   /* İlk yerleştirme: tıklanan noktaya ortalı; en sayfanın %30'u (resim daha küçükse kendi
    * boyu), oran korunur, sayfadan taşmaz. genPx / yukPx: resmin, sayfaGenPx / sayfaYukPx:
-   * sayfanın ekrandaki boyu. */
-  function yerlestir(cx, cy, genPx, yukPx, sayfaGenPx, sayfaYukPx) {
-    let w = Math.min(0.3, genPx / sayfaGenPx);
+   * sayfanın ekrandaki boyu. `en` verilirse en odur (sayfa oranı; imza, imza.js sayfaEni). */
+  function yerlestir(cx, cy, genPx, yukPx, sayfaGenPx, sayfaYukPx, en) {
+    let w = en != null ? kis(en, EN_AZ, 1) : Math.min(0.3, genPx / sayfaGenPx);
     let h = w * (yukPx / genPx) * (sayfaGenPx / sayfaYukPx);
     if (h > 0.6) { w *= 0.6 / h; h = 0.6; }
     return tasi({ x: cx - w / 2, y: cy - h / 2, w, h }, 0, 0);

@@ -21,7 +21,7 @@
   let degisiklik = new Map();    // id -> {yeni, hiza, font, sigdir}
   let eklemeler = new Map();     // e1.. -> {sayfa, x, y, metin, boyut, renk, font:{tur, ad, bayrak}}
   let eklemeSayac = 0;
-  let resimler = new Map();      // r1.. -> {sayfa, x, y, w, h, donus, saydamlik, beyaz, kaynak, surum, pisirilmis}
+  let resimler = new Map();      // r1.. -> {sayfa, x, y, w, h, donus, saydamlik, beyaz, kaynak, surum, pisirilmis, imza}
   let resimSayac = 0;
   let seciliResim = null;
   const sayfaBilgi = new Map();  // sayfa no -> {pt:[gen, yuk], yazi:[...]}
@@ -736,7 +736,7 @@
     let toplam = dosya.size;
     for (const [id, r] of resimler) {
       const pis = await pisir(r);
-      meta.push({ id, sayfa: r.sayfa, x: r.x, y: r.y, w: r.w, h: r.h });
+      meta.push(Object.assign({ id, sayfa: r.sayfa, x: r.x, y: r.y, w: r.w, h: r.h }, r.imza ? { imza: true } : {}));
       toplam += pis.blob.size;
     }
     if (toplam > AZAMI) {
@@ -1452,15 +1452,21 @@
   const mbYaz = (n) => (n / 1e6).toFixed(1).replace('.', ',');
   const pisirmeAnahtari = (r) => `${r.surum}|${r.donus}|${r.beyaz ? 1 : 0}|${r.saydamlik}`;
 
-  function resimModuAyarla(acik) {
+  // Yerleştirme kipi: `tur` 'resim' ya da 'imza' — basılı görünen düğme ve ipucu ondan.
+  function resimModuAyarla(acik, tur = 'resim') {
     if (acik && eklemeModu) eklemeModuAyarla(false);
     resimModu = acik;
     $('#sayfalar').classList.toggle('resim-modu', acik);
-    $('#resim-ipucu').hidden = !acik;
-    const d = $('#resim-ekle');
-    d.setAttribute('aria-pressed', acik ? 'true' : 'false');
-    d.classList.toggle('birincil', acik);
-    d.classList.toggle('ikincil', !acik);
+    const ipucu = $('#resim-ipucu');
+    ipucu.hidden = !acik;
+    ipucu.textContent = tur === 'imza' ? 'İmzanın konacağı yere tıklayın.' : 'Resmin konacağı yere tıklayın.';
+    for (const [sec, t] of [['#resim-ekle', 'resim'], ['#imza-ekle', 'imza']]) {
+      const basili = acik && tur === t;
+      const d = $(sec);
+      d.setAttribute('aria-pressed', basili ? 'true' : 'false');
+      d.classList.toggle('birincil', basili);
+      d.classList.toggle('ikincil', !basili);
+    }
     if (!acik) bekleyenKaynak = null;
   }
 
@@ -1556,7 +1562,7 @@
       el.dataset.rs = id;
       el.tabIndex = 0;
       el.setAttribute('role', 'button');
-      el.setAttribute('aria-label', 'Eklenen resim: sürükleyerek taşıyın, tıklayınca ayarları açılır');
+      el.setAttribute('aria-label', `Eklenen ${r.imza ? 'imza' : 'resim'}: sürükleyerek taşıyın, tıklayınca ayarları açılır`);
       kutuyuUygula(el, r);
       const img = document.createElement('img');
       img.alt = '';
@@ -1596,7 +1602,7 @@
       t.className = 'yeni-m';
       const ayar = [r.donus ? `${r.donus}°` : '', r.beyaz ? 'zemin kaldırıldı' : '',
         r.saydamlik < 1 ? `saydamlık %${Math.round((1 - r.saydamlik) * 100)}` : ''].filter(Boolean).join(', ');
-      t.textContent = `＋ Resim${ayar ? ` (${ayar})` : ''}`;
+      t.textContent = `＋ ${r.imza ? 'İmza' : 'Resim'}${ayar ? ` (${ayar})` : ''}`;
       oz.append(sno, t);
       const k = document.createElement('button');
       k.type = 'button';
@@ -1631,8 +1637,12 @@
   }
 
   $('#resim-ekle').addEventListener('click', () => {
-    if (resimModu) { resimModuAyarla(false); return; }
-    if (resimler.size >= AZAMI_RESIM) { durum($('#islem-durum'), `En çok ${AZAMI_RESIM} resim eklenebilir.`, true); return; }
+    if (resimModu) {
+      const imzaBekliyordu = !!(bekleyenKaynak && bekleyenKaynak.imza);
+      resimModuAyarla(false);
+      if (!imzaBekliyordu) return;           // ikinci tıklama yerleştirmeden vazgeçer
+    }
+    if (resimler.size >= AZAMI_RESIM) { durum($('#islem-durum'), `En çok ${AZAMI_RESIM} resim ve imza eklenebilir.`, true); return; }
     degistirilecek = null;
     $('#resim-dosya').click();
   });
@@ -1673,11 +1683,11 @@
     if (!ic || !bekleyenKaynak) return;
     const rr = ic.getBoundingClientRect();
     const kutu = ResimGeo.yerlestir((e.clientX - rr.left) / rr.width, (e.clientY - rr.top) / rr.height,
-      bekleyenKaynak.gen, bekleyenKaynak.yuk, rr.width, rr.height);
+      bekleyenKaynak.gen, bekleyenKaynak.yuk, rr.width, rr.height, bekleyenKaynak.en);
     resimSayac += 1;
     const id = `r${resimSayac}`;
     resimler.set(id, Object.assign({ sayfa: Number(ic.dataset.no), donus: 0, saydamlik: 1, beyaz: false,
-      kaynak: bekleyenKaynak.kaynak, surum: 1 }, kutu));
+      kaynak: bekleyenKaynak.kaynak, surum: 1 }, bekleyenKaynak.imza ? { imza: true } : {}, kutu));
     resimModuAyarla(false);
     seciliResim = id;
     degisti();
@@ -1762,6 +1772,10 @@
     resimSec(id);
     durum($('#resim-hata'), '');
     $('#resim-bilgi').textContent = `Sayfa ${r.sayfa}`;
+    // İmzanın zemini zaten saydam; değiştirmek için kaldırıp yeniden eklenir.
+    $('#resim-pencere-baslik').textContent = r.imza ? 'İmza' : 'Resim';
+    $('#resim-beyaz-satir').hidden = !!r.imza;
+    $('#resim-degistir').hidden = !!r.imza;
     $('#resim-saydamlik').value = String(Math.round((1 - r.saydamlik) * 100));
     saydamlikYaz();
     $('#resim-beyaz').checked = r.beyaz;
@@ -1804,6 +1818,311 @@
   });
   $('#resim-form').addEventListener('submit', (ev) => { ev.preventDefault(); $('#resim-pencere').close(); });
   $('#resim-pencere').addEventListener('close', () => { acikResim = null; });
+
+  // ---------- İmza (1.21) ----------
+  // Çizilen ya da fotoğraftan alınan imza saydam zeminli PNG olur ve sayfaya resim olarak girer
+  // (taşıma, boyutlandırma, döndürme resimle aynı; saf işlevler imza.js). "Bu cihazda hatırla"
+  // kapalı gelir; işaretlenirse imza yalnız bu tarayıcıda, kullanıcı adına ayrı anahtarla durur.
+  const IMZA_ANAHTAR = `pdfed-imza:${$('#calisma').dataset.kullanici || ''}`;
+  const imzaTuval = $('#imza-tuval');
+  let imzaCizgiler = [];         // [{noktalar: [{x, y, g}]}] — CSS pikseli, g kalınlık
+  let imzaCizgi = null;          // çizilmekte olan: {id, kalem, son: {x, y, t}, noktalar}
+  let imzaOlcek = 1;             // tuval pikseli / CSS pikseli
+  let imzaAlanEni = 0;
+  let imzaSekme = 'ciz';
+  let fotoImza = null;           // {kaynak, gen, yuk, en}
+
+  function imzaRengi() {
+    const s = document.querySelector('input[name="imza-renk"]:checked');
+    return (ImzaCiz.RENKLER.find((r) => r.ad === (s && s.value)) || ImzaCiz.RENKLER[0]).deger;
+  }
+
+  function kayitliImza() {
+    try {
+      const v = JSON.parse(window.localStorage.getItem(IMZA_ANAHTAR) || 'null');
+      return v && typeof v.kaynak === 'string' && v.kaynak.startsWith('data:image/png;base64,')
+        && v.gen > 0 && v.yuk > 0 ? v : null;
+    } catch (_) { return null; }
+  }
+  function imzaHatirla(s) {
+    try {
+      window.localStorage.setItem(IMZA_ANAHTAR, JSON.stringify({ kaynak: s.kaynak, gen: s.gen, yuk: s.yuk, en: s.en }));
+      return true;
+    } catch (_) { return false; }
+  }
+  function imzaUnut() {
+    try { window.localStorage.removeItem(IMZA_ANAHTAR); } catch (_) { /* özel pencere */ }
+  }
+
+  // Çizim: ardışık noktalar orta noktalarından eğriyle birleşir (köşeli görünmez).
+  function kalemHazirla(ctx, renk) {
+    ctx.strokeStyle = renk;
+    ctx.fillStyle = renk;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+  }
+  function noktaCiz(ctx, p) {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.g / 2, 0, 2 * Math.PI);
+    ctx.fill();
+  }
+  function parcaCiz(ctx, n, i) {
+    const a = n[i - 1];
+    const b = n[i];
+    const bas = i === 1 ? a : { x: (n[i - 2].x + a.x) / 2, y: (n[i - 2].y + a.y) / 2 };
+    ctx.lineWidth = (a.g + b.g) / 2;
+    ctx.beginPath();
+    ctx.moveTo(bas.x, bas.y);
+    ctx.quadraticCurveTo(a.x, a.y, (a.x + b.x) / 2, (a.y + b.y) / 2);
+    ctx.stroke();
+  }
+  function kuyrukCiz(ctx, n) {
+    const a = n[n.length - 2];
+    const b = n[n.length - 1];
+    ctx.lineWidth = b.g;
+    ctx.beginPath();
+    ctx.moveTo((a.x + b.x) / 2, (a.y + b.y) / 2);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
+  function cizgileriCiz(ctx, cizgiler, renk) {
+    kalemHazirla(ctx, renk);
+    for (const c of cizgiler) {
+      const n = c.noktalar;
+      if (n.length === 1) { noktaCiz(ctx, n[0]); continue; }
+      for (let i = 1; i < n.length; i++) parcaCiz(ctx, n, i);
+      kuyrukCiz(ctx, n);
+    }
+  }
+
+  function imzaDugmeleri() {
+    const var_ = imzaCizgiler.length > 0;
+    $('#imza-geri').disabled = !var_;
+    $('#imza-temizle').disabled = !var_;
+    $('#imza-yer-tutucu').hidden = var_;
+    $('#imza-tamam').disabled = imzaSekme === 'ciz' ? !ImzaCiz.cizimVar(imzaCizgiler) : !fotoImza;
+  }
+
+  function tuvaliYenile() {
+    const ctx = imzaTuval.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, imzaTuval.width, imzaTuval.height);
+    ctx.setTransform(imzaOlcek, 0, 0, imzaOlcek, 0, 0);
+    cizgileriCiz(ctx, imzaCizgiler, imzaRengi());
+    imzaDugmeleri();
+  }
+
+  // Tuvalin pikselleri ekrandaki boyuna (ve ekranın piksel yoğunluğuna) göre kurulur;
+  // pencere daralıp genişlerse çizim yeni ene ölçeklenir.
+  function tuvalHazirla() {
+    const gen = imzaTuval.clientWidth;
+    const yuk = imzaTuval.clientHeight;
+    if (!gen || !yuk) return;
+    if (imzaAlanEni && imzaAlanEni !== gen) {
+      const f = gen / imzaAlanEni;
+      imzaCizgiler.forEach((c) => c.noktalar.forEach((p) => {
+        p.x *= f; p.y = Math.min(yuk, p.y * f); p.g *= f;
+      }));
+    }
+    imzaAlanEni = gen;
+    imzaOlcek = Math.max(1, window.devicePixelRatio || 1);
+    imzaTuval.width = Math.round(gen * imzaOlcek);
+    imzaTuval.height = Math.round(yuk * imzaOlcek);
+    tuvaliYenile();
+  }
+
+  function tuvalNoktasi(ev) {
+    const r = imzaTuval.getBoundingClientRect();
+    return { x: Math.min(r.width, Math.max(0, ev.clientX - r.left)), y: Math.min(r.height, Math.max(0, ev.clientY - r.top)) };
+  }
+
+  // Fare, parmak ve kalem: hızlı çizgi incelir; kalemde (stylus) basınç kullanılır.
+  imzaTuval.addEventListener('pointerdown', (ev) => {
+    if (ev.button > 0 || imzaCizgi) return;
+    ev.preventDefault();
+    imzaTuval.setPointerCapture(ev.pointerId);
+    const p = tuvalNoktasi(ev);
+    const kalem = ev.pointerType === 'pen' && ev.pressure > 0;
+    const g = kalem ? ImzaCiz.basinctan(ev.pressure) : ImzaCiz.kalinlik(0.5, null);
+    imzaCizgi = { id: ev.pointerId, kalem, son: { x: p.x, y: p.y, t: ev.timeStamp }, noktalar: [{ x: p.x, y: p.y, g }] };
+    imzaCizgiler.push({ noktalar: imzaCizgi.noktalar });
+    const ctx = imzaTuval.getContext('2d');
+    kalemHazirla(ctx, imzaRengi());
+    noktaCiz(ctx, imzaCizgi.noktalar[0]);
+    imzaDugmeleri();
+  });
+  imzaTuval.addEventListener('pointermove', (ev) => {
+    if (!imzaCizgi || ev.pointerId !== imzaCizgi.id) return;
+    const bircok = typeof ev.getCoalescedEvents === 'function' ? ev.getCoalescedEvents() : [];
+    const ctx = imzaTuval.getContext('2d');
+    kalemHazirla(ctx, imzaRengi());
+    for (const o of (bircok.length ? bircok : [ev])) {
+      const p = tuvalNoktasi(o);
+      const s = imzaCizgi.son;
+      const yol = Math.hypot(p.x - s.x, p.y - s.y);
+      if (yol < 1.5) continue;
+      const n = imzaCizgi.noktalar;
+      const g = imzaCizgi.kalem && o.pressure > 0 ? ImzaCiz.basinctan(o.pressure)
+        : ImzaCiz.kalinlik(yol / Math.max(1, o.timeStamp - s.t), n[n.length - 1].g);
+      n.push({ x: p.x, y: p.y, g });
+      imzaCizgi.son = { x: p.x, y: p.y, t: o.timeStamp };
+      parcaCiz(ctx, n, n.length - 1);
+    }
+  });
+  function cizgiBitir(ev) {
+    if (!imzaCizgi || ev.pointerId !== imzaCizgi.id) return;
+    const n = imzaCizgi.noktalar;
+    if (n.length > 1) {
+      const ctx = imzaTuval.getContext('2d');
+      kalemHazirla(ctx, imzaRengi());
+      kuyrukCiz(ctx, n);
+    }
+    imzaCizgi = null;
+    imzaDugmeleri();
+  }
+  imzaTuval.addEventListener('pointerup', cizgiBitir);
+  imzaTuval.addEventListener('pointercancel', cizgiBitir);
+
+  $('#imza-geri').addEventListener('click', () => { imzaCizgiler.pop(); tuvaliYenile(); });
+  $('#imza-temizle').addEventListener('click', () => { imzaCizgiler = []; tuvaliYenile(); });
+  document.querySelectorAll('input[name="imza-renk"]').forEach((r) => r.addEventListener('change', tuvaliYenile));
+  window.addEventListener('resize', () => { if ($('#imza-pencere').open && imzaSekme === 'ciz') tuvalHazirla(); });
+
+  // Çizim kırpılır, en çok 3 kat (1600 piksele kadar) keskinlikte saydam PNG olur.
+  function cizimdenImza() {
+    if (!ImzaCiz.cizimVar(imzaCizgiler)) return null;
+    const kutu = ImzaCiz.cizgiKutusu(imzaCizgiler, 4);
+    const s = Math.min(3, RESIM_EN_BUYUK / Math.max(kutu.w, kutu.h));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.ceil(kutu.w * s));
+    c.height = Math.max(1, Math.ceil(kutu.h * s));
+    const ctx = c.getContext('2d');
+    ctx.setTransform(s, 0, 0, s, -kutu.x * s, -kutu.y * s);
+    cizgileriCiz(ctx, imzaCizgiler, imzaRengi());
+    return { kaynak: c.toDataURL('image/png'), gen: c.width, yuk: c.height, en: ImzaCiz.sayfaEni(kutu.w, imzaAlanEni) };
+  }
+
+  // Fotoğraf: kâğıt zemini düzlenip saydam yapılır, mürekkebin çevresine kırpılır.
+  async function fotodanImza(f) {
+    const okunan = await resmiOku(f);
+    const img = await resimYukle(okunan.kaynak);
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    const v = ctx.getImageData(0, 0, c.width, c.height);
+    ImzaCiz.zeminiDuzle(v.data, c.width, c.height);
+    ResimGeo.beyaziKaldir(v.data);
+    const k = ImzaCiz.murekkepKutusu(v.data, c.width, c.height);
+    if (!k) throw new Error('Fotoğrafta koyu bir iz bulunamadı. Beyaz kâğıda koyu kalemle atılmış imzayı yakından çekin.');
+    ctx.putImageData(v, 0, 0);
+    const p = ImzaCiz.payEkle(k, Math.round(Math.max(k.w, k.h) * 0.04), c.width, c.height);
+    const kes = document.createElement('canvas');
+    kes.width = p.w;
+    kes.height = p.h;
+    kes.getContext('2d').drawImage(c, p.x, p.y, p.w, p.h, 0, 0, p.w, p.h);
+    return { kaynak: kes.toDataURL('image/png'), gen: p.w, yuk: p.h, en: 0.25 };
+  }
+
+  function imzaSekmeSec(sekme, odak = false) {
+    imzaSekme = sekme;
+    document.querySelectorAll('#imza-pencere [role="tab"]').forEach((t) => {
+      const secili = t.dataset.sekme === sekme;
+      t.setAttribute('aria-selected', secili ? 'true' : 'false');
+      t.tabIndex = secili ? 0 : -1;
+      if (secili && odak) t.focus();
+    });
+    $('#imza-ciz').hidden = sekme !== 'ciz';
+    $('#imza-foto').hidden = sekme !== 'foto';
+    durum($('#imza-hata'), '');
+    if (sekme === 'ciz') tuvalHazirla();
+    imzaDugmeleri();
+  }
+  const imzaSekmeleri = document.querySelector('#imza-pencere .sekmeler');
+  imzaSekmeleri.addEventListener('click', (ev) => {
+    const t = ev.target.closest('[role="tab"]');
+    if (t) imzaSekmeSec(t.dataset.sekme);
+  });
+  imzaSekmeleri.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
+    ev.preventDefault();
+    imzaSekmeSec(imzaSekme === 'ciz' ? 'foto' : 'ciz', true);
+  });
+
+  function imzaPenceresi() {
+    imzaCizgiler = [];
+    imzaCizgi = null;
+    imzaAlanEni = 0;
+    fotoImza = null;
+    $('#imza-hatirla').checked = false;
+    $('#imza-foto-kutu').hidden = true;
+    $('#imza-foto-resim').removeAttribute('src');
+    const k = kayitliImza();
+    $('#imza-kayitli').hidden = !k;
+    if (k) $('#imza-kayitli-resim').src = k.kaynak;
+    $('#imza-pencere').showModal();
+    imzaSekmeSec('ciz');              // tuvalin boyu pencere açıldıktan sonra okunur
+  }
+
+  function imzaYerlestir(s) {
+    resimModuAyarla(true, 'imza');
+    bekleyenKaynak = { kaynak: s.kaynak, gen: s.gen, yuk: s.yuk, en: s.en, imza: true };
+    if (darEkran()) yanPanel(false);
+  }
+
+  $('#imza-ekle').addEventListener('click', () => {
+    if (resimModu) {
+      const imzaBekliyordu = !!(bekleyenKaynak && bekleyenKaynak.imza);
+      resimModuAyarla(false);
+      if (imzaBekliyordu) return;            // ikinci tıklama yerleştirmeden vazgeçer
+    }
+    if (resimler.size >= AZAMI_RESIM) { durum($('#islem-durum'), `En çok ${AZAMI_RESIM} resim ve imza eklenebilir.`, true); return; }
+    imzaPenceresi();
+  });
+
+  $('#imza-foto-sec').addEventListener('click', () => $('#imza-foto-dosya').click());
+  $('#imza-foto-dosya').addEventListener('change', async () => {
+    const girdi = $('#imza-foto-dosya');
+    const f = girdi.files && girdi.files[0];
+    girdi.value = '';
+    if (!f) return;
+    durum($('#imza-hata'), '');
+    fotoImza = null;
+    $('#imza-foto-kutu').hidden = true;
+    imzaDugmeleri();
+    try {
+      fotoImza = await fotodanImza(f);
+    } catch (e) {
+      durum($('#imza-hata'), e.message, true);
+      return;
+    }
+    $('#imza-foto-resim').src = fotoImza.kaynak;
+    $('#imza-foto-kutu').hidden = false;
+    imzaDugmeleri();
+  });
+
+  $('#imza-kayitli-kullan').addEventListener('click', () => {
+    const k = kayitliImza();
+    $('#imza-pencere').close();
+    if (k) imzaYerlestir(k);
+  });
+  $('#imza-kayitli-sil').addEventListener('click', () => {
+    imzaUnut();
+    $('#imza-kayitli').hidden = true;
+  });
+  $('#imza-vazgec').addEventListener('click', () => $('#imza-pencere').close());
+  $('#imza-form').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const s = imzaSekme === 'ciz' ? cizimdenImza() : fotoImza;
+    if (!s) return;
+    const hatirla = $('#imza-hatirla').checked;
+    $('#imza-pencere').close();
+    if (hatirla && !imzaHatirla(s)) {
+      durum($('#islem-durum'), 'İmza bu tarayıcıda saklanamadı; bu belgeye yine eklenebilir.', true);
+    }
+    imzaYerlestir(s);
+  });
 
   // Çevirme sürerken de sorulur: sunucu işi bitirirse hak sayılır ama dosya inmez.
   window.addEventListener('beforeunload', (e) => {

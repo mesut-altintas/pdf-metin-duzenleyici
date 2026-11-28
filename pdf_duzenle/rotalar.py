@@ -144,7 +144,7 @@ def _isle(bicim):
 
     def olc(**ek):
         _olcum(tur, bas, veri, duzeltme=_toplam(duzeltmeler, paragraflar), ekleme=_say(eklemeler),
-               resim=_say(resimler), **ek)
+               resim=_say(resimler), imza=_imza_say(resimler), **ek)
 
     try:
         ad, veri = _pdf_oku()
@@ -228,8 +228,10 @@ def _degisiklik_var(*listeler):
 
 
 def _resimleri_oku():
-    """Eklenen resimler: form alanı `resimler` = [{id, sayfa, x, y, w, h}] (JSON), her resmin
-    baytları `resim_<id>` dosya alanında. Resim de PDF gibi yalnız istek belleğinde işlenir."""
+    """Eklenen resimler: form alanı `resimler` = [{id, sayfa, x, y, w, h, imza?}] (JSON), her resmin
+    baytları `resim_<id>` dosya alanında. Resim de PDF gibi yalnız istek belleğinde işlenir.
+    `imza: true` (1.21): ekranda çizilmiş ya da fotoğraftan alınmış imza; yalnız uyarı metni ve
+    kullanım sayısı için."""
     meta = json.loads(request.form.get('resimler') or '[]')
     hata = motor.PdfHatasi('Eklenecek resim listesi okunamadı.', kod='liste')
     if not isinstance(meta, list):
@@ -242,6 +244,7 @@ def _resimleri_oku():
         if f is None:
             raise motor.PdfHatasi('Eklenecek resim gelmedi. Sayfayı yenileyip yeniden deneyin.', kod='liste')
         r = {k: m.get(k) for k in ('sayfa', 'x', 'y', 'w', 'h')}
+        r['imza'] = m.get('imza') is True
         r['veri'] = f.read(motor.AZAMI_RESIM_BAYT + 1)
         sonuc.append(r)
     return sonuc
@@ -249,6 +252,10 @@ def _resimleri_oku():
 
 def _say(liste):
     return len(liste) if isinstance(liste, list) else None
+
+
+def _imza_say(resimler):
+    return sum(1 for r in resimler if r.get('imza')) if isinstance(resimler, list) else None
 
 
 def _toplam(*listeler):

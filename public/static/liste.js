@@ -58,7 +58,7 @@
       // 1.17: eklenen resimler; asıl (küçültülmüş) resim ve ayarlar, yeniden düzenlenebilsin diye.
       resimler: Array.from((resimler || new Map()).values()).map((r) => ({
         sayfa: r.sayfa, x: r.x, y: r.y, w: r.w, h: r.h, donus: r.donus, saydamlik: r.saydamlik,
-        beyaz: !!r.beyaz, kaynak: r.kaynak,
+        beyaz: !!r.beyaz, kaynak: r.kaynak, ...(r.imza ? { imza: true } : {}),   // imza: 1.21
       })),
     };
   }
@@ -68,7 +68,7 @@
       && [r.x, r.y, r.w, r.h].every(sayiMi) && r.x >= 0 && r.y >= 0 && r.w >= 0.002 && r.h >= 0.002
       && r.x + r.w <= 1.0001 && r.y + r.h <= 1.0001
       && [0, 90, 180, 270].includes(r.donus) && sayiMi(r.saydamlik) && r.saydamlik >= 0.1 && r.saydamlik <= 1
-      && typeof r.beyaz === 'boolean'
+      && typeof r.beyaz === 'boolean' && (r.imza === undefined || typeof r.imza === 'boolean')
       && typeof r.kaynak === 'string' && r.kaynak.length <= AZAMI_KAYNAK && KAYNAK_DESENI.test(r.kaynak);
   }
 
@@ -158,7 +158,7 @@
       const r = hamRes[i];
       if (!resimGecerli(r)) return { hata: `Liste bozuk: ${i + 1}. resim okunamadı.` };
       resimler.push({ sayfa: r.sayfa, x: r.x, y: r.y, w: r.w, h: r.h, donus: r.donus, saydamlik: r.saydamlik,
-        beyaz: r.beyaz, kaynak: r.kaynak });
+        beyaz: r.beyaz, kaynak: r.kaynak, ...(r.imza ? { imza: true } : {}) });
     }
     const dosya = veri.dosya && typeof veri.dosya === 'object' ? veri.dosya : {};
     return {

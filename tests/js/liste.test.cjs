@@ -178,3 +178,21 @@ test('bozuk resim satırı reddedilir', () => {
     assert.match(L.dogrula(liste(Object.assign({}, temel, bozuk))).hata || '', /resim/, JSON.stringify(bozuk));
   }
 });
+
+test('imza işareti (1.21) listeye girer, geri okunur; yanlış türü reddedilir', () => {
+  const kaynak = 'data:image/png;base64,iVBORw0KGgo=';
+  const r = { sayfa: 1, x: 0.1, y: 0.2, w: 0.3, h: 0.1, donus: 0, saydamlik: 1, beyaz: false, kaynak };
+  const resimler = new Map([['r1', Object.assign({ imza: true }, r)], ['r2', Object.assign({}, r)]]);
+  const veri = JSON.parse(JSON.stringify(L.olustur({
+    dosyaAdi: 'a.pdf', parmakIzi: 'x', sayfaSayisi: 1, uygulamaSurumu: '1.21', parcalar: new Map(),
+    degisiklik: new Map(), eklemeler: new Map(), resimler, zaman: 't',
+  })));
+  assert.equal(veri.resimler[0].imza, true);
+  assert.equal('imza' in veri.resimler[1], false);               // resimde alan hiç yazılmaz
+  const s = L.dogrula(veri);
+  assert.equal(s.hata, undefined);
+  assert.deepEqual(s.resimler, [Object.assign({ imza: true }, r), r]);
+  const liste = (x) => ({ tur: 'pdf-metin-duzenleyici/degisiklikler', bicim: 1, degisiklikler: [], resimler: [x] });
+  assert.match(L.dogrula(liste(Object.assign({ imza: 'evet' }, r))).hata || '', /resim/);
+  assert.deepEqual(L.dogrula(liste(Object.assign({ imza: false }, r))).resimler, [r]);
+});

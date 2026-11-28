@@ -58,8 +58,8 @@
     </li>
     <li>
       <span class="ozellik-simge" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg></span>
-      <strong>Resim ekle</strong>
-      <span class="ozellik-aciklama">İmza, kaşe ya da logo koyar; taşıyıp boyutlandırırsınız.</span>
+      <strong>İmza ve resim ekle</strong>
+      <span class="ozellik-aciklama">İmzanızı çizer ya da fotoğrafından alır; kaşe, logo da koyarsınız.</span>
     </li>
     <li class="turuncu">
       <span class="ozellik-simge" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/><path d="m9 13 2 2 4-4"/></svg></span>
@@ -69,7 +69,7 @@
   </ul>
 </section>
 
-<section id="calisma" class="calisma" hidden>
+<section id="calisma" class="calisma" data-kullanici="{{ ben.ad }}" hidden>
   <div class="sayfa-alani">
     <div class="arac-cubugu" role="toolbar" aria-label="Görünüm">
       <button type="button" class="dugme ikincil kucuk" id="yakin-azalt" aria-label="Uzaklaştır">−</button>
@@ -80,6 +80,7 @@
       <span class="kucuk-not ekle-ipucu" id="ekle-ipucu" hidden>Yazının başlayacağı yere tıklayın.</span>
       <button type="button" class="dugme ikincil kucuk" id="resim-ekle" aria-pressed="false">＋ Resim ekle</button>
       <input type="file" id="resim-dosya" accept="image/png,image/jpeg" hidden>
+      <button type="button" class="dugme ikincil kucuk" id="imza-ekle" aria-pressed="false">＋ İmza ekle</button>
       <span class="kucuk-not ekle-ipucu" id="resim-ipucu" hidden>Resmin konacağı yere tıklayın.</span>
     </div>
     <div class="sayfalar" id="sayfalar"></div>
@@ -260,7 +261,7 @@
 
 <dialog id="resim-pencere" class="pencere">
   <form id="resim-form">
-    <h2>Resim</h2>
+    <h2 id="resim-pencere-baslik">Resim</h2>
     <p class="kucuk-not" id="resim-bilgi"></p>
     <div class="resim-onizleme"><img id="resim-onizleme" alt="Eklenen resmin önizlemesi"></div>
     <div class="resim-secenekler">
@@ -272,7 +273,7 @@
         <span class="etiket">Saydamlık: <span id="resim-saydamlik-deger">%0</span></span>
         <input id="resim-saydamlik" type="range" min="0" max="90" step="5">
       </label>
-      <label class="kutu"><input type="checkbox" id="resim-beyaz"> Beyaz arka planı kaldır <span class="kucuk-not">(kâğıda atılmış imza, kaşe)</span></label>
+      <label class="kutu" id="resim-beyaz-satir"><input type="checkbox" id="resim-beyaz"> Beyaz arka planı kaldır <span class="kucuk-not">(kâğıda atılmış imza, kaşe)</span></label>
     </div>
     <p class="kucuk-not">Resmi sürükleyerek taşıyın. Köşedeki tutamaçlar oranı koruyarak, kenardakiler yalnız eni ya da boyu değiştirir.</p>
     <p class="durum hata" id="resim-hata" hidden></p>
@@ -281,6 +282,57 @@
       <button type="button" class="dugme ikincil" id="resim-degistir">Resmi değiştir</button>
       <span class="bosluk"></span>
       <button type="submit" class="dugme birincil">Tamam</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- İmza (1.21): çizilir ya da fotoğraftan alınır; sayfaya resim olarak girer. -->
+<dialog id="imza-pencere" class="pencere">
+  <form id="imza-form">
+    <h2>İmza ekle</h2>
+    <div id="imza-kayitli" class="imza-kayitli" hidden>
+      <span class="etiket">Bu cihazda kayıtlı imzanız</span>
+      <div class="imza-kayitli-satir">
+        <div class="resim-onizleme imza-kucuk"><img id="imza-kayitli-resim" alt="Kayıtlı imzanız"></div>
+        <button type="button" class="dugme birincil kucuk" id="imza-kayitli-kullan">Bunu kullan</button>
+        <button type="button" class="dugme bag" id="imza-kayitli-sil">Bu cihazdan sil</button>
+      </div>
+    </div>
+    <div class="sekmeler" role="tablist" aria-label="İmza nasıl eklensin">
+      <button type="button" role="tab" class="sekme" id="imza-sekme-ciz" data-sekme="ciz" aria-selected="true" aria-controls="imza-ciz">Çiz</button>
+      <button type="button" role="tab" class="sekme" id="imza-sekme-foto" data-sekme="foto" aria-selected="false" aria-controls="imza-foto" tabindex="-1">Fotoğraftan</button>
+    </div>
+    <div id="imza-ciz" class="imza-panel" role="tabpanel" aria-labelledby="imza-sekme-ciz">
+      <div class="imza-alan">
+        <canvas id="imza-tuval" role="img" aria-label="İmza çizim alanı: fareyle ya da parmağınızla imzanızı atın"></canvas>
+        <span class="imza-yer-tutucu" id="imza-yer-tutucu" aria-hidden="true">İmzanızı buraya atın</span>
+      </div>
+      <div class="imza-araclar">
+        <div class="renkler" role="radiogroup" aria-label="Kalem rengi">
+          <label class="renk"><input type="radio" name="imza-renk" value="siyah" checked><span class="renk-ornek renk-siyah" aria-hidden="true"></span>Siyah</label>
+          <label class="renk"><input type="radio" name="imza-renk" value="lacivert"><span class="renk-ornek renk-lacivert" aria-hidden="true"></span>Lacivert</label>
+          <label class="renk"><input type="radio" name="imza-renk" value="mavi"><span class="renk-ornek renk-mavi" aria-hidden="true"></span>Mavi</label>
+        </div>
+        <span class="bosluk"></span>
+        <button type="button" class="dugme ikincil kucuk" id="imza-geri" disabled>Geri al</button>
+        <button type="button" class="dugme ikincil kucuk" id="imza-temizle" disabled>Temizle</button>
+      </div>
+    </div>
+    <div id="imza-foto" class="imza-panel" role="tabpanel" aria-labelledby="imza-sekme-foto" hidden>
+      <p class="kucuk-not">Beyaz kâğıda koyu kalemle attığınız imzanın fotoğrafını seçin ya da çekin; kâğıdın
+        zemini kaldırılır. En iyisi yakından, gölgesiz ve imzaya yakın kırpılmış fotoğraf.</p>
+      <button type="button" class="dugme ikincil" id="imza-foto-sec">Fotoğraf seç</button>
+      <input type="file" id="imza-foto-dosya" accept="image/png,image/jpeg" hidden>
+      <div class="resim-onizleme imza-foto-onizleme" id="imza-foto-kutu" hidden><img id="imza-foto-resim" alt="Fotoğraftan alınan imza"></div>
+    </div>
+    <label class="kutu imza-hatirla"><input type="checkbox" id="imza-hatirla"> Bu cihazda hatırla
+      <span class="kucuk-not">(yalnız bu tarayıcıda saklanır, sunucuya kaydedilmez)</span></label>
+    <p class="kucuk-not imza-hukuk">Bu, imzanızın görüntüsüdür; e-imza (güvenli elektronik imza) yerine geçmez.</p>
+    <p class="durum hata" id="imza-hata" hidden></p>
+    <div class="pencere-eylem">
+      <span class="bosluk"></span>
+      <button type="button" class="dugme ikincil" id="imza-vazgec">Vazgeç</button>
+      <button type="submit" class="dugme birincil" id="imza-tamam" disabled>Sayfaya yerleştir</button>
     </div>
   </form>
 </dialog>
@@ -300,5 +352,6 @@
 <script src="{{ url_for('static', filename='liste.js') }}"></script>
 <script src="{{ url_for('static', filename='bul.js') }}"></script>
 <script src="{{ url_for('static', filename='resim.js') }}"></script>
+<script src="{{ url_for('static', filename='imza.js') }}"></script>
 <script src="{{ url_for('static', filename='editor.js') }}"></script>
 {% endblock %}

@@ -68,7 +68,7 @@ def _tamsayi(deger, ust):
 
 
 def kaydet(kullanici, tur, *, basarili=True, hata=None, sayfa=None, boyut=None, duzeltme=None,
-           ekleme=None, uyari=None, sure_ms=None, belge=None, resim=None):
+           ekleme=None, uyari=None, sure_ms=None, belge=None, resim=None, imza=None):
     """Olayı yazar; yazıldıysa True. Hiçbir durumda istisna atmaz."""
     global _son_hata
     if not vt.tanimli() or not kullanici or tur not in TURLER:
@@ -80,10 +80,10 @@ def kaydet(kullanici, tur, *, basarili=True, hata=None, sayfa=None, boyut=None, 
     try:
         vt.yazma(
             'INSERT INTO kullanim_olayi (kullanici, tur, basarili, hata, sayfa, boyut, duzeltme, ekleme, '
-            'uyari, sure_ms, belge, resim) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)',
+            'uyari, sure_ms, belge, resim, imza) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)',
             (kullanici, tur, bool(basarili), hata, _tamsayi(sayfa, 100_000), _tamsayi(boyut, 2_000_000_000),
              _tamsayi(duzeltme, 100_000), _tamsayi(ekleme, 100_000), _tamsayi(uyari, 100_000),
-             _tamsayi(sure_ms, 86_400_000), belge, _tamsayi(resim, 100_000)))
+             _tamsayi(sure_ms, 86_400_000), belge, _tamsayi(resim, 100_000), _tamsayi(imza, 100_000)))
         return True
     except Exception:
         _son_hata = time.monotonic()
@@ -109,6 +109,7 @@ def ozet(gun):
           count(*) FILTER (WHERE tur = 'uretildi' AND basarili) AS uretilen,
           coalesce(sum(duzeltme) FILTER (WHERE tur = 'uretildi' AND basarili), 0) AS degisen,
           coalesce(sum(ekleme) FILTER (WHERE tur = 'uretildi' AND basarili), 0) AS eklenen,
+          coalesce(sum(imza) FILTER (WHERE tur = 'uretildi' AND basarili), 0) AS imza,
           count(*) FILTER (WHERE tur IN ('word', 'excel') AND basarili) AS cevrilen,
           count(*) FILTER (WHERE tur IN ('indirildi', 'paylasildi')) AS indirilen,
           count(*) FILTER (WHERE NOT basarili OR tur = 'buyuk_dosya') AS sorun,
@@ -119,7 +120,8 @@ def ozet(gun):
 
 
 def toplam(satirlar):
-    alanlar = ('giris', 'acilan', 'sayfa', 'uretilen', 'degisen', 'eklenen', 'cevrilen', 'indirilen', 'sorun')
+    alanlar = ('giris', 'acilan', 'sayfa', 'uretilen', 'degisen', 'eklenen', 'imza', 'cevrilen', 'indirilen',
+               'sorun')
     return {a: sum(int(r[a] or 0) for r in satirlar) for a in alanlar}
 
 
@@ -134,5 +136,5 @@ def farkli_belge(gun):
 
 def olaylar(gun, sinir=OLAY_SINIRI):
     kosul, params = _donem(gun)
-    return vt.sorgu(f'SELECT zaman, kullanici, tur, basarili, hata, sayfa, boyut, duzeltme, ekleme, uyari, sure_ms '
+    return vt.sorgu(f'SELECT zaman, kullanici, tur, basarili, hata, sayfa, boyut, duzeltme, ekleme, imza, uyari, sure_ms '
                     f'FROM kullanim_olayi {kosul} ORDER BY id DESC LIMIT %s', (*params, sinir))

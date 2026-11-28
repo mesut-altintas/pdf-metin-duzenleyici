@@ -1450,7 +1450,8 @@ _RESIM_IMZALARI = (b'\x89PNG\r\n\x1a\n', b'\xff\xd8\xff')
 
 
 def _dogrula_resim(resimler):
-    """[{sayfa, x, y, w, h, veri: bytes}] — x, y, w, h sayfa görüntüsünde oran (sol üst köşe)."""
+    """[{sayfa, x, y, w, h, veri: bytes, imza?: bool}] — x, y, w, h sayfa görüntüsünde oran (sol üst
+    köşe). `imza` (1.21) resmin nasıl ekleneceğini değiştirmez; yalnız uyarı metninde geçer."""
     if resimler is None:
         return []
     hata = PdfHatasi('Eklenecek resim listesi okunamadı.', kod='liste')
@@ -1482,7 +1483,8 @@ def _dogrula_resim(resimler):
             raise PdfHatasi('Eklenecek resim okunamadı.', kod='resim')
         if max(pix.width, pix.height) > AZAMI_RESIM_PIKSEL or min(pix.width, pix.height) < 1:
             raise PdfHatasi('Eklenecek resmin boyutu desteklenmiyor.', kod='resim')
-        sonuc.append({'sayfa': sayfa, 'x': x, 'y': y, 'w': w, 'h': h, 'veri': bytes(veri)})
+        sonuc.append({'sayfa': sayfa, 'x': x, 'y': y, 'w': w, 'h': h, 'veri': bytes(veri),
+                      'imza': r.get('imza') is True})
     return sonuc
 
 
@@ -1502,7 +1504,8 @@ def _sayfaya_resim_koy(doc, pno, resimler, uyarilar):
         kutu.normalize()
         for p, h in korunan:
             if h.k.intersects(kutu):
-                uyarilar.append(f'Sayfa {no}: eklenen resim “{_kisalt(p.metin, 25)}” metninin üstüne biniyor.')
+                ne = 'imza' if r.get('imza') else 'resim'
+                uyarilar.append(f'Sayfa {no}: eklenen {ne} “{_kisalt(p.metin, 25)}” metninin üstüne biniyor.')
                 break
         page.insert_image(kutu, stream=r['veri'], keep_proportion=False, rotate=page.rotation)
     page = doc.reload_page(page)

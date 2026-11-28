@@ -282,3 +282,41 @@ def test_cevirme_gostergesi_gizli_baslar_ve_kapali_panelde_de_gorunur(istemci):
     assert 'yan-govde' not in _atalar(sayfa, 'cevir-word')[0]
     # Saniye sayacı ekran okuyucuya her saniye okunmasın.
     assert _atalar(sayfa, 'cevir-sure')[1].get('aria-hidden') == 'true'
+
+
+def test_imza_penceresi_kullanici_kararlariyla(istemci):
+    """Kullanıcı kararları (29.11.2026): "Bu cihazda hatırla" kapalı gelir; renkler siyah,
+    lacivert, mavi (siyah seçili). İmzanın e-imza olmadığı pencerede yazar."""
+    from html.parser import HTMLParser
+    _giris(istemci)
+    sayfa = istemci.get('/').get_data(as_text=True)
+
+    class Girdiler(HTMLParser):
+        hepsi = []
+
+        def handle_starttag(self, etiket, oz):
+            if etiket == 'input':
+                self.hepsi.append(dict(oz))
+
+    g = Girdiler()
+    g.hepsi = []
+    g.feed(sayfa)
+    hatirla = [o for o in g.hepsi if o.get('id') == 'imza-hatirla']
+    assert len(hatirla) == 1 and hatirla[0].get('type') == 'checkbox' and 'checked' not in hatirla[0]
+    renkler = [o for o in g.hepsi if o.get('name') == 'imza-renk']
+    assert [o['value'] for o in renkler] == ['siyah', 'lacivert', 'mavi']
+    assert ['checked' in o for o in renkler] == [True, False, False]
+    assert 'e-imza (güvenli elektronik imza) yerine geçmez' in sayfa
+    assert 'id="imza-ekle"' in sayfa and 'data-kullanici="deneme"' in sayfa
+    # imza.js, editor.js'den önce yüklenir (editor.js ImzaCiz'i açılışta kullanır).
+    assert sayfa.index('imza.js') < sayfa.index('editor.js')
+    # Pencere kendi formunda; Tamam (gönder) düğmesi çizim olmadan kapalı.
+    atalar, oz = _atalar(sayfa, 'imza-tamam')
+    assert 'imza-form' in atalar and oz.get('type') == 'submit' and 'disabled' in oz
+
+
+def test_kosullar_ve_aydinlatma_imzayi_anlatir(istemci):
+    kosul = istemci.get('/kosullar').get_data(as_text=True)
+    assert '5070 sayılı Elektronik İmza Kanunu' in kosul and 'başkasının imzasını' in kosul
+    aydinlatma = istemci.get('/gizlilik').get_data(as_text=True)
+    assert 'Bu cihazda hatırla' in aydinlatma and 'sunucuya gönderilmez' in aydinlatma
