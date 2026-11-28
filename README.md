@@ -84,6 +84,7 @@ Sürüm `surum.py`'de; her yayından önce bir artırılır, buraya yazılır ve
 
 | Sürüm | Tarih | Değişiklik |
 |---|---|---|
+| 1.21 | 29.11.2026 | İmza ekleme: ekranda çizerek (siyah, lacivert, mavi; geri al, temizle) ya da kâğıda atılmış imzanın fotoğrafından (zemin temizlenir, imzaya kırpılır); sayfaya resim gibi taşınır ve boyutlandırılır; "Bu cihazda hatırla" isteğe bağlı, imza yalnız tarayıcıda saklanır. İmzanın görüntüsüdür, e-imza değildir (koşullar ve aydınlatma metni güncellendi). Yönetim > Kullanım'da imza sayısı |
 | 1.20 | 27.11.2026 | Word / Excel'e çevirme sürerken ekranda gösterge: düğmede dönen simge, kayan çubuk ve geçen süre; uzun sürerse "sayfayı kapatmayın" notu; çevirme sürerken sayfadan çıkışta tarayıcı sorar |
 | 1.19 | 26.11.2026 | Word'e çevirme: Chrome'dan yazdırılmış (web sayfası) PDF'lerde sözcük arası boşluklar korunur; yazı tipinin ailesi, kalınlığı ve eğimi PDF'teki tanımından okunur, Word'e yaygın bir yazı tipi adıyla yazılır |
 | 1.18 | 26.11.2026 | Word ve Excel'e çevirme: ekrandaki değişiklikler dahil; Excel'de tablolar tek sayfada, sayfalara bölünmüş tablo birleşir, tutar ve tarih gerçek değer olur; aynı belge hakkından sayılır. Kullanım koşulları ve aydınlatma metni buna göre güncellendi |
