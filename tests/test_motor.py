@@ -776,7 +776,8 @@ def test_resim_dogrulamasi():
     with pytest.raises(motor.PdfHatasi) as e:
         motor.uygula(veri, [], resimler=farkli)
     assert e.value.kod == 'liste' and 'farklı' in str(e.value)
-    motor.uygula(veri, [], resimler=farkli[:motor.AZAMI_RESIM] + [dict(farkli[0])] * 5)   # 20 farklı + kopya
+    # Kopyalar önce: sınır yerleşim sayısına değil farklı resme bakmalı.
+    motor.uygula(veri, [], resimler=[dict(farkli[0])] * 5 + farkli[:motor.AZAMI_RESIM])
     with pytest.raises(motor.PdfHatasi) as e:
         motor.uygula(veri, [], resimler=[_resim()] * (motor.AZAMI_YERLESIM + 1))
     assert e.value.kod == 'liste'
