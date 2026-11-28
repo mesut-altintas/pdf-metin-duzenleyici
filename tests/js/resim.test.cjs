@@ -77,3 +77,26 @@ test('beyaz zemin saydam olur, koyu çizgi kalır; saydamlık alfayı çarpar', 
   assert.equal(G.alfaVar(new Uint8ClampedArray([1, 2, 3, 255])), false);
   assert.equal(G.alfaVar(v), true);
 });
+
+test('başka sayfaya geçişte gerçek boy korunur, sığmazsa küçülür', () => {
+  const dik = { w: 595, h: 842 };
+  const yatay = { w: 842, h: 595 };
+  const k = { x: 0.5, y: 0.8, w: 0.3, h: 0.1 };
+  const y = G.baskaSayfaya(k, dik, yatay);
+  yakin(y.w * yatay.w, k.w * dik.w); yakin(y.h * yatay.h, k.h * dik.h);   // pt olarak aynı
+  sayfada(y);
+  assert.deepEqual(G.baskaSayfaya(k, dik, dik), k);                         // aynı boyda sayfa: değişmez
+  // Küçük sayfaya sığmaz: oran korunarak küçülür.
+  const b = G.baskaSayfaya({ x: 0, y: 0, w: 0.9, h: 0.2 }, { w: 1000, h: 1000 }, { w: 300, h: 1000 });
+  yakin(b.w, 1); yakin((b.w * 300) / (b.h * 1000), (0.9 * 1000) / (0.2 * 1000));
+  sayfada(b);
+});
+
+test('sayfa aralığı: virgül, boşluk, tire; ters aralık; sınır dışı ve bozuk yazım', () => {
+  assert.deepEqual(G.sayfaAraligi('1-3, 5', 10).sayfalar, [1, 2, 3, 5]);
+  assert.deepEqual(G.sayfaAraligi(' 7–5;2 2 ', 10).sayfalar, [2, 5, 6, 7]);
+  assert.match(G.sayfaAraligi('', 10).hata, /Sayfa numarası/);
+  assert.match(G.sayfaAraligi('0', 10).hata, /10 sayfa/);
+  assert.match(G.sayfaAraligi('3-11', 10).hata, /10 sayfa/);
+  assert.match(G.sayfaAraligi('2-a', 10).hata, /değil/);
+});

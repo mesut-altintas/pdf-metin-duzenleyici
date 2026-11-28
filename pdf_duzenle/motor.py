@@ -22,6 +22,7 @@ Nasıl değiştirir:
 """
 import base64
 import difflib
+import hashlib
 import math
 import re
 import statistics
@@ -31,7 +32,8 @@ import pymupdf as fitz
 AZAMI_SAYFA = 40
 AZAMI_DUZELTME = 500
 AZAMI_EKLEME = 200
-AZAMI_RESIM = 20
+AZAMI_RESIM = 20               # farklı resim (içerikten)
+AZAMI_YERLESIM = 200           # sayfalara konan resim, başka sayfaya kopyalar dahil (1.22)
 AZAMI_RESIM_BAYT = 3_000_000
 AZAMI_RESIM_PIKSEL = 4096       # en uzun kenar; tarayıcı 1600'e küçültüyor
 AZAMI_PARAGRAF = 100
@@ -1457,8 +1459,12 @@ def _dogrula_resim(resimler):
     hata = PdfHatasi('Eklenecek resim listesi okunamadı.', kod='liste')
     if not isinstance(resimler, list):
         raise hata
-    if len(resimler) > AZAMI_RESIM:
-        raise PdfHatasi(f'Bir seferde en fazla {AZAMI_RESIM} resim eklenebilir.', kod='liste')
+    if len(resimler) > AZAMI_YERLESIM:
+        raise PdfHatasi(f'Bir belgeye en fazla {AZAMI_YERLESIM} resim ve imza konabilir.', kod='liste')
+    # Aynı resmin kopyaları (1.22) bir kez doğrulanır ve sayılır; PyMuPDF aynı resmi PDF'e bir
+    # kez yazar (ölçüldü 29.11.2026: 30 sayfaya aynı resim tek nesne, +10 KB sayfa başına kayıt).
+    gorulen = {}      # id(bayt) → içerik özeti; kopyalar aynı bayt nesnesini paylaşır
+    farkli = {}       # içerik özeti → doğrulanmış bayt
     sonuc = []
     for r in resimler:
         if not isinstance(r, dict):
@@ -1477,13 +1483,21 @@ def _dogrula_resim(resimler):
             raise PdfHatasi('Eklenecek resim PNG ya da JPEG olmalı.', kod='resim')
         if len(veri) > AZAMI_RESIM_BAYT:
             raise PdfHatasi('Eklenecek resim çok büyük.', kod='resim')
-        try:
-            pix = fitz.Pixmap(bytes(veri))
-        except Exception:
-            raise PdfHatasi('Eklenecek resim okunamadı.', kod='resim')
-        if max(pix.width, pix.height) > AZAMI_RESIM_PIKSEL or min(pix.width, pix.height) < 1:
-            raise PdfHatasi('Eklenecek resmin boyutu desteklenmiyor.', kod='resim')
-        sonuc.append({'sayfa': sayfa, 'x': x, 'y': y, 'w': w, 'h': h, 'veri': bytes(veri),
+        ozet = gorulen.get(id(veri))
+        if ozet is None:
+            ozet = hashlib.sha256(veri).digest()
+            gorulen[id(veri)] = ozet
+        if ozet not in farkli:
+            if len(farkli) >= AZAMI_RESIM:
+                raise PdfHatasi(f'Bir seferde en fazla {AZAMI_RESIM} farklı resim eklenebilir.', kod='liste')
+            try:
+                pix = fitz.Pixmap(bytes(veri))
+            except Exception:
+                raise PdfHatasi('Eklenecek resim okunamadı.', kod='resim')
+            if max(pix.width, pix.height) > AZAMI_RESIM_PIKSEL or min(pix.width, pix.height) < 1:
+                raise PdfHatasi('Eklenecek resmin boyutu desteklenmiyor.', kod='resim')
+            farkli[ozet] = bytes(veri)
+        sonuc.append({'sayfa': sayfa, 'x': x, 'y': y, 'w': w, 'h': h, 'veri': farkli[ozet],
                       'imza': r.get('imza') is True})
     return sonuc
 

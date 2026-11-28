@@ -771,8 +771,14 @@ def test_resim_dogrulamasi():
         with pytest.raises(motor.PdfHatasi) as e:
             motor.uygula(veri, [], resimler=[r])
         assert e.value.kod == kod, bozuk
+    # 1.22: sınır farklı resim sayısına; aynı resmin kopyaları ayrıca sayılmaz.
+    farkli = [_resim(veri=_tek_renk_png(i)) for i in range(motor.AZAMI_RESIM + 1)]
     with pytest.raises(motor.PdfHatasi) as e:
-        motor.uygula(veri, [], resimler=[_resim()] * (motor.AZAMI_RESIM + 1))
+        motor.uygula(veri, [], resimler=farkli)
+    assert e.value.kod == 'liste' and 'farklı' in str(e.value)
+    motor.uygula(veri, [], resimler=farkli[:motor.AZAMI_RESIM] + [dict(farkli[0])] * 5)   # 20 farklı + kopya
+    with pytest.raises(motor.PdfHatasi) as e:
+        motor.uygula(veri, [], resimler=[_resim()] * (motor.AZAMI_YERLESIM + 1))
     assert e.value.kod == 'liste'
     with pytest.raises(motor.PdfHatasi) as e:
         motor.uygula(veri, [], resimler=[_resim(sayfa=2)])
@@ -786,3 +792,29 @@ def test_saydam_png_saydam_kalir():
     sonuc, _ = motor.uygula(veri, [], resimler=[_resim(veri=pix.tobytes('png'))])
     g = fitz.open(stream=sonuc)[0].get_pixmap(dpi=72)
     assert tuple(g.pixel(int(0.3 * g.width), int(0.3 * g.height))[:3]) == (0, 0, 255)   # zemin görünür
+
+
+def _tek_renk_png(i):
+    """Her `i` için içeriği farklı küçük PNG."""
+    pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 4, 4), False)
+    pix.set_rect(pix.irect, (i % 256, (i * 7) % 256, 90))
+    return pix.tobytes('png')
+
+
+def test_ayni_resim_her_sayfada_tek_nesne_olarak_yazilir():
+    """1.22: imzanın ya da parafın bütün sayfalara kopyası. Aynı bayt PDF'e bir kez yazılır;
+    her sayfada görünür ve sayfaların metni yerinde kalır."""
+    doc = fitz.open()
+    for n in range(12):
+        doc.new_page(width=300, height=500).insert_text((40, 60), f'Sayfa {n + 1} metni', fontsize=12)
+    veri = doc.tobytes()
+    once = _harfler(veri)
+    png = _dort_renk_png()
+    kutu = (0.55, 0.8, 0.3, 0.1)
+    sonuc, uyarilar = motor.uygula(veri, [], resimler=[_resim(sayfa=n, kutu=kutu, veri=png) for n in range(1, 13)])
+    cikti = fitz.open(stream=sonuc)
+    assert len({x[0] for p in cikti for x in p.get_images()}) == 1
+    assert all(_renkler(sonuc, kutu, pno) == 'KYMS' for pno in range(12))
+    assert _harfler(sonuc) == once and uyarilar == []
+    tek, _ = motor.uygula(veri, [], resimler=[_resim(sayfa=1, kutu=kutu, veri=png)])
+    assert len(sonuc) - len(tek) < 12 * 1500          # sayfa başına yalnız küçük bir kayıt

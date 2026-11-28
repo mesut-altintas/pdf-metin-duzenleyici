@@ -190,6 +190,18 @@ def test_uret_resim_ekler_form_alanlarindan(istemci, ornek):
     assert r.status_code == 200, r.get_data(as_text=True)[:300]
     assert len(fitz.open(stream=r.data)[0].get_images()) > len(fitz.open(stream=veri)[0].get_images())
     assert _renkler(r.data, (0.55, 0.05, 0.3, 0.15)) == 'KYMS'
+    # 1.22: kopya (`dosya`) aynı dosya alanını kullanır; resim bir kez gelir.
+    kopya = dict(kutu, id='r2', y=0.5, dosya='r1')
+    r = istemci.post('/api/uret', headers=_xhr(istemci), data={
+        'pdf': (io.BytesIO(veri), 'f.pdf'), 'duzeltmeler': '[]',
+        'resimler': json.dumps([kutu, kopya]), 'resim_r1': (io.BytesIO(_dort_renk_png()), 'r1.png')})
+    assert r.status_code == 200, r.get_data(as_text=True)[:300]
+    assert _renkler(r.data, (0.55, 0.05, 0.3, 0.15)) == 'KYMS' and _renkler(r.data, (0.55, 0.5, 0.3, 0.15)) == 'KYMS'
+    for bozuk in ({'dosya': 'r9'}, {'dosya': '../x'}, {'dosya': 5}):
+        r = istemci.post('/api/uret', headers=_xhr(istemci), data={
+            'pdf': (io.BytesIO(veri), 'f.pdf'), 'duzeltmeler': '[]',
+            'resimler': json.dumps([kutu, dict(kopya, **bozuk)]), 'resim_r1': (io.BytesIO(_dort_renk_png()), 'r1.png')})
+        assert r.status_code == 400, bozuk
     # Dosyası gelmeyen resim ve bozuk kimlik reddedilir.
     for alanlar in ({'resimler': json.dumps([kutu])},
                     {'resimler': json.dumps([dict(kutu, id='../x')]), 'resim_../x': (io.BytesIO(b'x'), 'x.png')}):

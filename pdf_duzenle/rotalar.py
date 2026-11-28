@@ -231,21 +231,28 @@ def _resimleri_oku():
     """Eklenen resimler: form alanı `resimler` = [{id, sayfa, x, y, w, h, imza?}] (JSON), her resmin
     baytları `resim_<id>` dosya alanında. Resim de PDF gibi yalnız istek belleğinde işlenir.
     `imza: true` (1.21): ekranda çizilmiş ya da fotoğraftan alınmış imza; yalnız uyarı metni ve
-    kullanım sayısı için."""
+    kullanım sayısı için. `dosya` (1.22): başka sayfaya kopya; baytlar o kimliğin dosya alanından
+    (aynı resim bir kez gelir, bir kez okunur)."""
     meta = json.loads(request.form.get('resimler') or '[]')
     hata = motor.PdfHatasi('Eklenecek resim listesi okunamadı.', kod='liste')
     if not isinstance(meta, list):
         raise hata
     sonuc = []
+    okunan = {}
     for m in meta:
         if not isinstance(m, dict) or not isinstance(m.get('id'), str) or not re.fullmatch(r'r\d{1,6}', m['id']):
             raise hata
-        f = request.files.get(f'resim_{m["id"]}')
-        if f is None:
-            raise motor.PdfHatasi('Eklenecek resim gelmedi. Sayfayı yenileyip yeniden deneyin.', kod='liste')
+        kaynak = m.get('dosya', m['id'])
+        if not isinstance(kaynak, str) or not re.fullmatch(r'r\d{1,6}', kaynak):
+            raise hata
+        if kaynak not in okunan:
+            f = request.files.get(f'resim_{kaynak}')
+            if f is None:
+                raise motor.PdfHatasi('Eklenecek resim gelmedi. Sayfayı yenileyip yeniden deneyin.', kod='liste')
+            okunan[kaynak] = f.read(motor.AZAMI_RESIM_BAYT + 1)
         r = {k: m.get(k) for k in ('sayfa', 'x', 'y', 'w', 'h')}
         r['imza'] = m.get('imza') is True
-        r['veri'] = f.read(motor.AZAMI_RESIM_BAYT + 1)
+        r['veri'] = okunan[kaynak]
         sonuc.append(r)
     return sonuc
 

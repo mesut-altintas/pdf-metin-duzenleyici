@@ -167,6 +167,7 @@
       dosya = f;
       eklemeler = new Map();
       resimler = new Map();
+      pisirmeOnbelleginiBosalt();
       seciliResim = null;
       resimModuAyarla(false);
       paragrafDegisiklik = new Map();
@@ -298,6 +299,7 @@
   $('#sayfalar').addEventListener('click', (e) => {
     if (e.target.closest('.ekleme')) return;          // sürükleme / düzenleme kendi dinleyicisinde
     if (e.target.closest('.resim-ek')) return;        // resmin kendi dinleyicisi var
+    if (resimDokunusu) { resimDokunusu = false; return; }   // resmi bırakınca #sayfalar'a düşen tıklama
     if (resimModu) { resmiYerlestir(e); return; }
     const isaret = e.target.closest('.paragraf-isaret');
     if (isaret && !eklemeModu) { paragrafPenceresi(isaret.dataset.par); return; }
@@ -732,22 +734,27 @@
     fd.append('eklemeler', JSON.stringify(eklemeListesi()));
     fd.append('paragraflar', JSON.stringify(paragrafListesi()));
     // Resimler pişirilip (döndürme, beyaz zemin, saydamlık) ayrı dosya alanlarıyla gider.
+    // Kopyalar aynı Blob'u paylaşır: dosya bir kez gider, öbürleri `dosya` ile ona bağlanır.
     const meta = [];
+    const dosyalar = new Map();             // Blob → ilk resmin kimliği
     let toplam = dosya.size;
     for (const [id, r] of resimler) {
       const pis = await pisir(r);
-      meta.push(Object.assign({ id, sayfa: r.sayfa, x: r.x, y: r.y, w: r.w, h: r.h }, r.imza ? { imza: true } : {}));
-      toplam += pis.blob.size;
+      let dosyaId = dosyalar.get(pis.blob);
+      if (!dosyaId) {
+        dosyaId = id;
+        dosyalar.set(pis.blob, id);
+        toplam += pis.blob.size;
+      }
+      meta.push(Object.assign({ id, sayfa: r.sayfa, x: r.x, y: r.y, w: r.w, h: r.h },
+        dosyaId !== id ? { dosya: dosyaId } : {}, r.imza ? { imza: true } : {}));
     }
     if (toplam > AZAMI) {
       throw new Error(`PDF ile eklenen resimler birlikte ${mbYaz(toplam)} MB; sunucuya en çok ${AZAMI_MB} MB gönderilebilir. `
         + 'Resim sayısını azaltın ya da daha küçük resim kullanın.');
     }
     fd.append('resimler', JSON.stringify(meta));
-    for (const [id, r] of resimler) {
-      const b = r.pisirilmis.blob;
-      fd.append(`resim_${id}`, b, `${id}.${b.type === 'image/png' ? 'png' : 'jpg'}`);
-    }
+    for (const [b, id] of dosyalar) fd.append(`resim_${id}`, b, `${id}.${b.type === 'image/png' ? 'png' : 'jpg'}`);
     return fd;
   }
 
@@ -1083,8 +1090,10 @@
         bulunamayan.push({ sayfa: r.sayfa, eski: '', yeni: 'resim', neden: 'bu dosyada o sayfa yok', ekleme: true });
         return;
       }
-      if (resimler.size >= AZAMI_RESIM) {
-        bulunamayan.push({ sayfa: r.sayfa, eski: '', yeni: 'resim', neden: `en çok ${AZAMI_RESIM} resim eklenebilir`, ekleme: true });
+      const yeniKaynak = !Array.from(resimler.values()).some((x) => x.kaynak === r.kaynak);
+      const engel = eklemeEngeli(yeniKaynak);
+      if (engel) {
+        bulunamayan.push({ sayfa: r.sayfa, eski: '', yeni: r.imza ? 'imza' : 'resim', neden: engel.replace(/\.$/, '').toLocaleLowerCase('tr'), ekleme: true });
         return;
       }
       resimSayac += 1;
@@ -1441,7 +1450,8 @@
   // Asıl resim tarayıcıda en çok 1600 piksele küçültülür (kaynak). Döndürme, beyaz zemini
   // kaldırma ve saydamlık PDF'e gidecek resme burada işlenir ("pişirme"); ekranda da aynı
   // pişmiş resim görünür. Kutu sayfa oranıyla tutulur (resim.js); sunucu resmi kutuya oturtur.
-  const AZAMI_RESIM = 20;                  // motor.AZAMI_RESIM ile aynı
+  const AZAMI_RESIM = 20;                  // farklı resim (motor.AZAMI_RESIM ile aynı)
+  const AZAMI_YERLESIM = 200;              // sayfalara konan resim + imza, kopyalar dahil (motor ile aynı)
   const RESIM_EN_BUYUK = 1600;
   const RESIM_AZAMI_BAYT = 2_800_000;      // motor.AZAMI_RESIM_BAYT (3 MB) altında
   let resimModu = false;
@@ -1450,7 +1460,17 @@
   let acikResim = null;
 
   const mbYaz = (n) => (n / 1e6).toFixed(1).replace('.', ',');
-  const pisirmeAnahtari = (r) => `${r.surum}|${r.donus}|${r.beyaz ? 1 : 0}|${r.saydamlik}`;
+  const ayarAnahtari = (r) => `${r.donus}|${r.beyaz ? 1 : 0}|${r.saydamlik}`;
+  const pisirmeAnahtari = (r) => `${r.surum}|${ayarAnahtari(r)}`;
+
+  // Kopyalar (aynı resim ya da imza başka sayfalarda) aynı kaynağı paylaşır: farklı resim
+  // sayısı kaynaktan sayılır, sınır ona; ayrıca bütün yerleşimlere üst sınır.
+  const farkliResimSayisi = () => new Set(Array.from(resimler.values(), (r) => r.kaynak)).size;
+  function eklemeEngeli(yeniKaynak = true) {
+    if (yeniKaynak && farkliResimSayisi() >= AZAMI_RESIM) return `En çok ${AZAMI_RESIM} farklı resim ve imza eklenebilir.`;
+    if (resimler.size >= AZAMI_YERLESIM) return `Bir belgeye en çok ${AZAMI_YERLESIM} resim ve imza konabilir.`;
+    return '';
+  }
 
   // Yerleştirme kipi: `tur` 'resim' ya da 'imza' — basılı görünen düğme ve ipucu ondan.
   function resimModuAyarla(acik, tur = 'resim') {
@@ -1499,11 +1519,25 @@
     }
   }
 
-  /* Ayarların işlendiği son resim (Blob + gösterim adresi); aynı ayarda önbellekten. Sunucu
-   * sınırını aşarsa küçültülerek yeniden pişirilir. */
+  /* Ayarların işlendiği resim (Blob + gösterim adresi). Önbellek kaynak + ayar başına ortak:
+   * kopyalar bir kez pişer ve aynı Blob'u paylaşır (sunucuya da bir kez gider). Belge
+   * değişince boşaltılır. Sunucu sınırını aşarsa küçültülerek yeniden pişirilir. */
+  const pisirmeOnbellegi = new Map();     // kaynak → Map(ayar → Promise<{blob, url}>)
+  function pisirmeOnbelleginiBosalt() {
+    pisirmeOnbellegi.forEach((ayarlar) => ayarlar.forEach((s) => s.then((p) => URL.revokeObjectURL(p.url), () => {})));
+    pisirmeOnbellegi.clear();
+  }
   async function pisir(r) {
-    const anahtar = pisirmeAnahtari(r);
-    if (r.pisirilmis && r.pisirilmis.anahtar === anahtar) return r.pisirilmis;
+    let ayarlar = pisirmeOnbellegi.get(r.kaynak);
+    if (!ayarlar) { ayarlar = new Map(); pisirmeOnbellegi.set(r.kaynak, ayarlar); }
+    const anahtar = ayarAnahtari(r);
+    if (!ayarlar.has(anahtar)) {
+      ayarlar.set(anahtar, pisirHesapla(r).catch((e) => { ayarlar.delete(anahtar); throw e; }));
+    }
+    r.pisirilmis = await ayarlar.get(anahtar);
+    return r.pisirilmis;
+  }
+  async function pisirHesapla(r) {
     const img = await resimYukle(r.kaynak);
     const kaynakPng = r.kaynak.startsWith('data:image/png');
     for (let olcek = 1; ; olcek *= 0.75) {
@@ -1528,11 +1562,7 @@
       }
       const blob = await new Promise((coz) => c.toBlob(coz, alfa ? 'image/png' : 'image/jpeg', 0.9));
       if (!blob) throw new Error('Resim hazırlanamadı.');
-      if (blob.size <= RESIM_AZAMI_BAYT) {
-        if (r.pisirilmis) URL.revokeObjectURL(r.pisirilmis.url);
-        r.pisirilmis = { anahtar, blob, url: URL.createObjectURL(blob) };
-        return r.pisirilmis;
-      }
+      if (blob.size <= RESIM_AZAMI_BAYT) return { blob, url: URL.createObjectURL(blob) };
       if (olcek < 0.2) throw new Error('Resim çok büyük; daha küçük bir resim seçin.');
     }
   }
@@ -1629,9 +1659,7 @@
   });
 
   function resimKaldir(id) {
-    const r = resimler.get(id);
-    if (r && r.pisirilmis) URL.revokeObjectURL(r.pisirilmis.url);
-    resimler.delete(id);
+    resimler.delete(id);                     // pişmiş hâli kopyalar paylaşır; belge değişince bırakılır
     if (seciliResim === id) seciliResim = null;
     degisti();
   }
@@ -1642,7 +1670,8 @@
       resimModuAyarla(false);
       if (!imzaBekliyordu) return;           // ikinci tıklama yerleştirmeden vazgeçer
     }
-    if (resimler.size >= AZAMI_RESIM) { durum($('#islem-durum'), `En çok ${AZAMI_RESIM} resim ve imza eklenebilir.`, true); return; }
+    const engel = eklemeEngeli();
+    if (engel) { durum($('#islem-durum'), engel, true); return; }
     degistirilecek = null;
     $('#resim-dosya').click();
   });
@@ -1693,9 +1722,32 @@
     degisti();
   }
 
+  // Sayfanın gerçek boyu (pt); bütün sayfalar ekranda aynı ende çizildiği için boy oranı buradan.
+  function sayfaOlcusu(no) {
+    const b = sayfaBilgi.get(no);
+    if (b && b.pt) return { w: b.pt[0], h: b.pt[1] };
+    const ic = document.querySelector(`.sayfa-ic[data-no="${no}"]`);
+    const r = ic && ic.getBoundingClientRect();
+    return r && r.width ? { w: r.width, h: r.height } : { w: 1, h: 1 };
+  }
+
+  function sayfaAltinda(x, y) {
+    for (const ic of document.querySelectorAll('.sayfa-ic')) {
+      const r = ic.getBoundingClientRect();
+      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return ic;
+    }
+    return null;
+  }
+
   // Sürükleyerek taşıma ve tutamaçla boyutlandırma (fare ve dokunma); 4 pikselden az hareket tıklamadır.
+  // Taşırken başka sayfanın üstüne gelinirse resim o sayfaya geçer (gerçek boyu korunur). İşaretçi
+  // #sayfalar'a bağlanır: resim sayfa değiştirince bağ kopmasın. Ekranın kenarına yaklaşınca sayfa kayar.
+  // Bağ #sayfalar'da olduğu için bırakınca gelen tıklama da oraya düşer: `resimDokunusu` onu yutar.
+  let resimDokunusu = false;
+  const KAYMA_KENARI = 48;
   $('#sayfalar').addEventListener('pointerdown', (ev) => {
     const el = ev.target.closest('.resim-ek');
+    resimDokunusu = !!el;
     if (!el) { if (seciliResim && !ev.target.closest('.tutamac')) resimSec(null); return; }
     if (ev.button > 0) return;
     ev.preventDefault();
@@ -1704,28 +1756,76 @@
     if (!r) return;
     resimSec(id);
     const tut = ev.target.closest('.tutamac');
+    const kap = $('#sayfalar');
     const sayfaR = el.parentElement.getBoundingClientRect();
-    const bas = { cx: ev.clientX, cy: ev.clientY, kutu: { x: r.x, y: r.y, w: r.w, h: r.h } };
+    const elR = el.getBoundingClientRect();
+    const bas = { cx: ev.clientX, cy: ev.clientY, kutu: { x: r.x, y: r.y, w: r.w, h: r.h },
+      tx: ev.clientX - elR.left, ty: ev.clientY - elR.top };
     let oynadi = false;
-    el.setPointerCapture(ev.pointerId);
-    const hareket = (m) => {
-      if (!oynadi && Math.hypot(m.clientX - bas.cx, m.clientY - bas.cy) < 4) return;
-      oynadi = true;
-      const dx = (m.clientX - bas.cx) / sayfaR.width;
-      const dy = (m.clientY - bas.cy) / sayfaR.height;
-      Object.assign(r, tut ? ResimGeo.boyutla(bas.kutu, tut.dataset.t, dx, dy) : ResimGeo.tasi(bas.kutu, dx, dy));
+    let son = null;
+    let kayma = 0;
+    try { kap.setPointerCapture(ev.pointerId); } catch (_) { /* işaretçi artık yok */ }
+
+    const uygula = (m) => {
+      if (tut) {
+        const dx = (m.clientX - bas.cx) / sayfaR.width;
+        const dy = (m.clientY - bas.cy) / sayfaR.height;
+        Object.assign(r, ResimGeo.boyutla(bas.kutu, tut.dataset.t, dx, dy));
+      } else {
+        const ic = sayfaAltinda(m.clientX, m.clientY) || el.parentElement;
+        if (ic !== el.parentElement) {
+          const eskiR = el.getBoundingClientRect();
+          Object.assign(r, ResimGeo.baskaSayfaya(r, sayfaOlcusu(r.sayfa), sayfaOlcusu(Number(ic.dataset.no))));
+          r.sayfa = Number(ic.dataset.no);
+          ic.appendChild(el);
+          // Ekrandaki boy değiştiyse tutulan nokta resmin aynı yerinde kalsın.
+          const ir = ic.getBoundingClientRect();
+          if (eskiR.width) bas.tx *= (r.w * ir.width) / eskiR.width;
+          if (eskiR.height) bas.ty *= (r.h * ir.height) / eskiR.height;
+        }
+        const ir = ic.getBoundingClientRect();
+        Object.assign(r, ResimGeo.tasi({ x: (m.clientX - bas.tx - ir.left) / ir.width,
+          y: (m.clientY - bas.ty - ir.top) / ir.height, w: r.w, h: r.h }, 0, 0));
+      }
       kutuyuUygula(el, r);
     };
-    const birak = () => {
-      el.removeEventListener('pointermove', hareket);
-      el.removeEventListener('pointerup', birak);
-      el.removeEventListener('pointercancel', birak);
+
+    // Ekranın üst ya da alt kenarında (telefonda alttaki panelin üstünde) sayfa kendiliğinden kayar.
+    const kaydir = () => {
+      kayma = 0;
+      if (!son || tut) return;
+      const ust = KAYMA_KENARI;
+      const alt = (darEkran() ? $('#yan').getBoundingClientRect().top : window.innerHeight) - KAYMA_KENARI;
+      const hiz = son.clientY < ust ? (son.clientY - ust) / 3 : son.clientY > alt ? (son.clientY - alt) / 3 : 0;
+      if (!hiz) return;
+      const once = window.scrollY;
+      window.scrollBy(0, Math.max(-24, Math.min(24, hiz)));
+      if (window.scrollY === once) return;
+      uygula(son);
+      kayma = requestAnimationFrame(kaydir);
+    };
+
+    const hareket = (m) => {
+      if (m.pointerId !== ev.pointerId) return;
+      if (!oynadi && Math.hypot(m.clientX - bas.cx, m.clientY - bas.cy) < 4) return;
+      oynadi = true;
+      son = { clientX: m.clientX, clientY: m.clientY };
+      uygula(son);
+      if (!kayma) kayma = requestAnimationFrame(kaydir);
+    };
+    const birak = (m) => {
+      if (m.pointerId !== ev.pointerId) return;
+      cancelAnimationFrame(kayma);
+      kayma = 0;
+      kap.removeEventListener('pointermove', hareket);
+      kap.removeEventListener('pointerup', birak);
+      kap.removeEventListener('pointercancel', birak);
       if (oynadi) degisti();
       else if (!tut) resimPenceresi(id);
     };
-    el.addEventListener('pointermove', hareket);
-    el.addEventListener('pointerup', birak);
-    el.addEventListener('pointercancel', birak);
+    kap.addEventListener('pointermove', hareket);
+    kap.addEventListener('pointerup', birak);
+    kap.addEventListener('pointercancel', birak);
   });
 
   // Klavye: Enter ayarları açar, Delete kaldırır, ok tuşları taşır (Shift ile daha çok).
@@ -1771,7 +1871,10 @@
     acikResim = id;
     resimSec(id);
     durum($('#resim-hata'), '');
-    $('#resim-bilgi').textContent = `Sayfa ${r.sayfa}`;
+    sayfaSecimiDoldur(r);
+    $('#resim-kopya').open = false;
+    durum($('#kopya-durum'), '');
+    hepsiniKaldirGuncelle(r);
     // İmzanın zemini zaten saydam; değiştirmek için kaldırıp yeniden eklenir.
     $('#resim-pencere-baslik').textContent = r.imza ? 'İmza' : 'Resim';
     $('#resim-beyaz-satir').hidden = !!r.imza;
@@ -1817,6 +1920,87 @@
     resimKaldir(id);
   });
   $('#resim-form').addEventListener('submit', (ev) => { ev.preventDefault(); $('#resim-pencere').close(); });
+
+  // ---------- Sayfa seçimi ve başka sayfalara kopyalama ----------
+  // Kopya aynı kaynağı paylaşan ayrı bir resimdir: tek tek taşınır, kaldırılır. Gerçek boy korunur.
+  function sayfaSecimiDoldur(r) {
+    const sec = $('#resim-sayfa');
+    sec.textContent = '';
+    for (let n = 1; n <= sayfaSayisi; n++) {
+      const o = document.createElement('option');
+      o.value = String(n);
+      o.textContent = String(n);
+      sec.appendChild(o);
+    }
+    sec.value = String(r.sayfa);
+    sec.disabled = sayfaSayisi < 2;
+    $('#resim-bilgi').textContent = `/ ${sayfaSayisi}`;
+    $('#resim-kopya').hidden = sayfaSayisi < 2;
+  }
+
+  const kopyalari = (r) => Array.from(resimler.entries()).filter(([, x]) => x.kaynak === r.kaynak).map(([id]) => id);
+
+  function hepsiniKaldirGuncelle(r) {
+    const n = kopyalari(r).length;
+    const d = $('#resim-hepsini-kaldir');
+    d.hidden = n < 2;
+    d.textContent = `Bütün sayfalardan kaldır (${n})`;
+  }
+
+  $('#resim-sayfa').addEventListener('change', () => {
+    const r = resimler.get(acikResim);
+    const hedef = Number($('#resim-sayfa').value);
+    if (!r || !hedef || hedef === r.sayfa) return;
+    Object.assign(r, ResimGeo.baskaSayfaya(r, sayfaOlcusu(r.sayfa), sayfaOlcusu(hedef)), { sayfa: hedef });
+    degisti();
+    const el = document.querySelector(`.resim-ek[data-rs="${CSS.escape(acikResim)}"]`);
+    if (el) el.scrollIntoView({ block: 'center' });
+  });
+
+  $('#kopya-sayfalar').addEventListener('focus', () => {
+    document.querySelector('input[name="kopya-kapsam"][value="secili"]').checked = true;
+  });
+
+  $('#kopya-ekle').addEventListener('click', () => {
+    const r = resimler.get(acikResim);
+    if (!r) return;
+    let hedefler;
+    if (document.querySelector('input[name="kopya-kapsam"]:checked').value === 'hepsi') {
+      hedefler = Array.from({ length: sayfaSayisi }, (_, i) => i + 1);
+    } else {
+      const a = ResimGeo.sayfaAraligi($('#kopya-sayfalar').value, sayfaSayisi);
+      if (a.hata) { durum($('#kopya-durum'), a.hata, true); return; }
+      hedefler = a.sayfalar;
+    }
+    const dolu = new Set(kopyalari(r).map((id) => resimler.get(id).sayfa));
+    const yeni = hedefler.filter((n) => !dolu.has(n));
+    const yer = AZAMI_YERLESIM - resimler.size;
+    if (yeni.length > yer) {
+      durum($('#kopya-durum'), `Bir belgeye en çok ${AZAMI_YERLESIM} resim ve imza konabilir; ${yer} yer kaldı.`, true);
+      return;
+    }
+    const kaynakOlcu = sayfaOlcusu(r.sayfa);
+    for (const n of yeni) {
+      resimSayac += 1;
+      resimler.set(`r${resimSayac}`, Object.assign({}, r, ResimGeo.baskaSayfaya(r, kaynakOlcu, sayfaOlcusu(n)), { sayfa: n }));
+    }
+    degisti();
+    const atlanan = hedefler.length - yeni.length;
+    durum($('#kopya-durum'), yeni.length
+      ? `${yeni.length} sayfaya eklendi.${atlanan ? ` ${atlanan} sayfada zaten vardı.` : ''}`
+      : 'Seçilen sayfaların hepsinde zaten var.');
+    hepsiniKaldirGuncelle(r);
+  });
+
+  $('#resim-hepsini-kaldir').addEventListener('click', () => {
+    const r = resimler.get(acikResim);
+    if (!r) return;
+    const idler = kopyalari(r);
+    $('#resim-pencere').close();
+    idler.forEach((id) => resimler.delete(id));
+    if (idler.includes(seciliResim)) seciliResim = null;
+    degisti();
+  });
   $('#resim-pencere').addEventListener('close', () => { acikResim = null; });
 
   // ---------- İmza (1.21) ----------
@@ -2069,6 +2253,8 @@
   }
 
   function imzaYerlestir(s) {
+    const engel = eklemeEngeli(!Array.from(resimler.values()).some((x) => x.kaynak === s.kaynak));
+    if (engel) { durum($('#islem-durum'), engel, true); return; }
     resimModuAyarla(true, 'imza');
     bekleyenKaynak = { kaynak: s.kaynak, gen: s.gen, yuk: s.yuk, en: s.en, imza: true };
     if (darEkran()) yanPanel(false);
@@ -2080,7 +2266,9 @@
       resimModuAyarla(false);
       if (imzaBekliyordu) return;            // ikinci tıklama yerleştirmeden vazgeçer
     }
-    if (resimler.size >= AZAMI_RESIM) { durum($('#islem-durum'), `En çok ${AZAMI_RESIM} resim ve imza eklenebilir.`, true); return; }
+    // Farklı resim sınırı yerleştirirken denetlenir: kayıtlı imza zaten konmuşsa yeni sayılmaz.
+    const engel = eklemeEngeli(false);
+    if (engel) { durum($('#islem-durum'), engel, true); return; }
     imzaPenceresi();
   });
 

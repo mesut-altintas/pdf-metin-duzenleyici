@@ -196,3 +196,13 @@ test('imza işareti (1.21) listeye girer, geri okunur; yanlış türü reddedili
   assert.match(L.dogrula(liste(Object.assign({ imza: 'evet' }, r))).hata || '', /resim/);
   assert.deepEqual(L.dogrula(liste(Object.assign({ imza: false }, r))).resimler, [r]);
 });
+
+test('1.22: kopyalar farklı resim sayılmaz; farklı resim ve yerleşim sınırı ayrı', () => {
+  const liste = (resimler) => ({ tur: 'pdf-metin-duzenleyici/degisiklikler', bicim: 1, degisiklikler: [], resimler });
+  const r = (kaynak, sayfa = 1) => ({ sayfa, x: 0.1, y: 0.1, w: 0.2, h: 0.2, donus: 0, saydamlik: 1, beyaz: false, kaynak });
+  const ayni = 'data:image/png;base64,iVBORw0KGgo=';
+  assert.equal(L.dogrula(liste(Array.from({ length: 40 }, (_, i) => r(ayni, i + 1)))).hata, undefined);
+  const farkli = Array.from({ length: 21 }, (_, i) => r(`data:image/png;base64,iVBORw0KGgo${'A'.repeat(i)}=`));
+  assert.match(L.dogrula(liste(farkli)).hata, /21 farklı resim/);
+  assert.match(L.dogrula(liste(Array.from({ length: 201 }, () => r(ayni)))).hata, /201 resim ve imza/);
+});

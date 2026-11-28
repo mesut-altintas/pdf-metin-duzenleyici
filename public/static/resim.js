@@ -73,6 +73,35 @@
     return tasi({ x: cx - w / 2, y: cy - h / 2, w, h }, 0, 0);
   }
 
+  /* Başka sayfaya geçiş (sürükleme, sayfa seçimi, kopyalama): resmin gerçek boyu korunur.
+   * `kaynak` / `hedef`: iki sayfanın boyu ({w, h}; ekranda piksel ya da pt, ikisi aynı birimde).
+   * Konum oran olarak aynı kalır; hedefe sığmazsa oranı korunarak küçülür, sayfadan taşmaz. */
+  function baskaSayfaya(k, kaynak, hedef) {
+    let w = (k.w * kaynak.w) / hedef.w;
+    let h = (k.h * kaynak.h) / hedef.h;
+    const s = Math.min(1, 1 / w, 1 / h);
+    w *= s; h *= s;
+    return tasi({ x: k.x, y: k.y, w, h }, 0, 0);
+  }
+
+  /* "1-3, 5" → [1, 2, 3, 5]. Ayraç virgül, noktalı virgül ya da boşluk; aralıkta tire (- – —).
+   * Ters aralık (5-3) düzeltilir. Sonuç: {sayfalar} ya da {hata}. */
+  function sayfaAraligi(metin, toplam) {
+    const parcalar = String(metin || '').split(/[,;\s]+/).filter(Boolean);
+    if (!parcalar.length) return { hata: 'Sayfa numarası yazın (ör. 1-3, 5).' };
+    const kume = new Set();
+    for (const p of parcalar) {
+      const m = /^(\d+)(?:[-–—](\d+))?$/.exec(p);
+      if (!m) return { hata: `“${p}” bir sayfa numarası ya da aralığı değil.` };
+      let a = Number(m[1]);
+      let b = m[2] === undefined ? a : Number(m[2]);
+      if (a > b) [a, b] = [b, a];
+      if (a < 1 || b > toplam) return { hata: `Belgede ${toplam} sayfa var.` };
+      for (let n = a; n <= b; n++) kume.add(n);
+    }
+    return { sayfalar: Array.from(kume).sort((x, y) => x - y) };
+  }
+
   /* RGBA dizisi (yerinde): beyaza yakın zemin saydam olur. Kenarda yumuşak geçiş:
    * en koyu kanal 245 ve üstü tam saydam, 205–245 arası kademeli. */
   function beyaziKaldir(veri) {
@@ -96,7 +125,8 @@
     return false;
   }
 
-  const disa = { EN_AZ, KOSELER, KENARLAR, tasi, boyutla, yerlestir, dondur, beyaziKaldir, saydamlikUygula, alfaVar };
+  const disa = { EN_AZ, KOSELER, KENARLAR, tasi, boyutla, yerlestir, dondur, baskaSayfaya, sayfaAraligi, beyaziKaldir,
+    saydamlikUygula, alfaVar };
   if (typeof module !== 'undefined' && module.exports) module.exports = disa;
   else kok.ResimGeo = disa;
 })(typeof window !== 'undefined' ? window : this);

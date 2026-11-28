@@ -262,7 +262,11 @@
 <dialog id="resim-pencere" class="pencere">
   <form id="resim-form">
     <h2 id="resim-pencere-baslik">Resim</h2>
-    <p class="kucuk-not" id="resim-bilgi"></p>
+    <div class="resim-sayfa-satir">
+      <label class="kucuk-not" for="resim-sayfa">Sayfa</label>
+      <select id="resim-sayfa"></select>
+      <span class="kucuk-not" id="resim-bilgi"></span>
+    </div>
     <div class="resim-onizleme"><img id="resim-onizleme" alt="Eklenen resmin önizlemesi"></div>
     <div class="resim-secenekler">
       <div class="dugme-grubu">
@@ -275,10 +279,24 @@
       </label>
       <label class="kutu" id="resim-beyaz-satir"><input type="checkbox" id="resim-beyaz"> Beyaz arka planı kaldır <span class="kucuk-not">(kâğıda atılmış imza, kaşe)</span></label>
     </div>
-    <p class="kucuk-not">Resmi sürükleyerek taşıyın. Köşedeki tutamaçlar oranı koruyarak, kenardakiler yalnız eni ya da boyu değiştirir.</p>
+    <details class="kopya" id="resim-kopya">
+      <summary>Başka sayfalara da ekle</summary>
+      <div class="kopya-ic">
+        <label class="kutu"><input type="radio" name="kopya-kapsam" value="hepsi" checked> Bütün sayfalara</label>
+        <label class="kutu"><input type="radio" name="kopya-kapsam" value="secili"> Şu sayfalara:</label>
+        <input id="kopya-sayfalar" class="kopya-sayfalar" inputmode="numeric" autocomplete="off" spellcheck="false"
+               placeholder="ör. 1-3, 5" aria-label="Eklenecek sayfalar">
+        <p class="kucuk-not">Aynı yere, aynı boyda konur; zaten olan sayfa atlanır. Her kopya ayrıca taşınır ya da kaldırılır.</p>
+        <button type="button" class="dugme ikincil kucuk" id="kopya-ekle">Ekle</button>
+        <p class="durum" id="kopya-durum" hidden></p>
+      </div>
+    </details>
+    <p class="kucuk-not">Resmi sürükleyerek taşıyın; başka bir sayfanın üstüne bırakırsanız o sayfaya geçer. Köşedeki
+      tutamaçlar oranı koruyarak, kenardakiler yalnız eni ya da boyu değiştirir.</p>
     <p class="durum hata" id="resim-hata" hidden></p>
     <div class="pencere-eylem">
       <button type="button" class="dugme ikincil" id="resim-kaldir">Kaldır</button>
+      <button type="button" class="dugme ikincil" id="resim-hepsini-kaldir" hidden>Bütün sayfalardan kaldır</button>
       <button type="button" class="dugme ikincil" id="resim-degistir">Resmi değiştir</button>
       <span class="bosluk"></span>
       <button type="submit" class="dugme birincil">Tamam</button>

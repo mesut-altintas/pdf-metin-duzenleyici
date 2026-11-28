@@ -537,6 +537,16 @@ a.dugme { display: inline-block; text-decoration: none; }
 }
 .resim-onizleme img { max-width: 100%; max-height: 220px; }
 .resim-secenekler { margin-top: 12px; }
+.resim-sayfa-satir { display: flex; align-items: center; gap: 8px; margin: -4px 0 10px; }
+.pencere .resim-sayfa-satir select { width: auto; padding: 4px 8px; }
+.kopya { margin-top: 12px; border: 1px solid var(--cizgi); border-radius: 8px; padding: 8px 12px; }
+.kopya summary { cursor: pointer; color: var(--vurgu); font-size: 14px; }
+.kopya-ic { display: grid; gap: 8px; margin-top: 10px; justify-items: start; }
+.kopya-ic .kutu { display: flex; align-items: center; gap: 8px; }
+.pencere .kopya input[type=radio], .pencere .renk input { width: auto; padding: 0; }
+.pencere .renk input { width: 1px; height: 1px; }
+.pencere .kopya .kopya-sayfalar { max-width: 220px; }
+.kopya-ic .kucuk-not { margin: 0; }
 .resim-secenekler .dugme-grubu { display: flex; gap: 8px; flex-wrap: wrap; }
 .resim-secenekler input[type=range] { width: 100%; padding: 0; }
 

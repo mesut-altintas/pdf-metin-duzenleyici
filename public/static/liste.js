@@ -20,7 +20,8 @@
   const HIZALAR = ['sol', 'sag', 'orta'];
   const FONTLAR = ['otomatik', 'benzer'];
   const AZAMI_EKLEME = 200;       // motor.AZAMI_EKLEME ile aynı
-  const AZAMI_RESIM = 20;         // motor.AZAMI_RESIM ile aynı
+  const AZAMI_RESIM = 20;         // farklı resim (motor.AZAMI_RESIM ile aynı)
+  const AZAMI_YERLESIM = 200;     // kopyalar dahil (motor.AZAMI_YERLESIM ile aynı)
   const AZAMI_KAYNAK = 4_200_000; // resmin base64 metni (~3 MB; motor.AZAMI_RESIM_BAYT)
   const KAYNAK_DESENI = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/;
 
@@ -103,8 +104,12 @@
     if (!Array.isArray(hamPar)) return { hata: 'Liste bozuk: paragraflar okunamadı.' };
     const hamRes = veri.resimler === undefined ? [] : veri.resimler;          // 1.17'den önceki listelerde yok
     if (!Array.isArray(hamRes)) return { hata: 'Liste bozuk: eklenen resimler okunamadı.' };
-    if (hamRes.length > AZAMI_RESIM) {
-      return { hata: `Listede ${hamRes.length} resim var; en fazla ${AZAMI_RESIM} yüklenebilir.` };
+    if (hamRes.length > AZAMI_YERLESIM) {
+      return { hata: `Listede ${hamRes.length} resim ve imza var; en fazla ${AZAMI_YERLESIM} yüklenebilir.` };
+    }
+    const farkliKaynak = new Set(hamRes.map((r) => (r && typeof r === 'object' ? r.kaynak : r))).size;
+    if (farkliKaynak > AZAMI_RESIM) {
+      return { hata: `Listede ${farkliKaynak} farklı resim var; en fazla ${AZAMI_RESIM} yüklenebilir.` };
     }
     if (ham.length === 0 && hamEk.length === 0 && hamPar.length === 0 && hamRes.length === 0) {
       return { hata: 'Listede değişiklik yok.' };
