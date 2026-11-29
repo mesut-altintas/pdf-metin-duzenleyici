@@ -205,3 +205,18 @@ def test_birlestirme_kullanimda_ayri_gorunur(kotali):
         'amac': 'ac', 'pdf': [(io.BytesIO(_pdf('A')), 'a.pdf'), (io.BytesIO(b'%PDF bozuk'), 'b.pdf')]})
     son = vt.sorgu("SELECT tur, basarili, hata, dosya FROM kullanim_olayi ORDER BY id DESC LIMIT 1")[0]
     assert (son['tur'], son['basarili'], son['hata'], son['dosya']) == ('birlestirildi', False, 'pdf', 2)
+
+
+def test_sinir_ayni_anda_dolarsa_dosya_gonderilmez(kotali, monkeypatch):
+    """Ortak `_kota_say` (1.24'te `/api/uret` ile birleştirmeye ayrıldı): kota.say None dönerse
+    (sınır bu istekle aynı anda doldu, kota.py) iki uç da dosyayı göndermez, 403 döner."""
+    import kota
+    from tests.test_kota import _xhr as kxhr
+    monkeypatch.setattr(kota, 'say', lambda kd, izi: None)
+    r = kotali.post('/api/birlestir', headers=kxhr(kotali), data={
+        'amac': 'indir', 'pdf': [(io.BytesIO(_pdf('A')), 'a.pdf'), (io.BytesIO(_pdf('B')), 'b.pdf')]})
+    assert r.status_code == 403 and r.get_json()['kod'] == 'kota' and r.get_json()['kota']['kullanilan'] == 3
+    r = kotali.post('/api/uret', headers=kxhr(kotali), data={
+        'pdf': (io.BytesIO(_pdf('A')), 'a.pdf'), 'duzeltmeler': '[]',
+        'isaretler': '[{"tur": "cizgi", "sayfa": 1, "noktalar": [[0.1, 0.5], [0.9, 0.5]], "renk": "#000000", "kalinlik": 1}]'})
+    assert r.status_code == 403 and r.get_json()['kod'] == 'kota'
