@@ -163,15 +163,10 @@ def _isle(bicim):
 
     # Kota üretimden ÖNCE okunur (dolu kotada iş yapılmaz), üretim başarılıysa sayılır (kota.py).
     izi = kullanim.parmak_izi(veri)
-    try:
-        kd = kota.durum(g.kullanici_nesnesi, izi)
-    except vt.DepoHatasi:
-        log.warning('kota durumu okunamadı (üretim)')
-        olc(basarili=False, hata='kota_okunamadi')
-        return _hata('Belge hakkınız denetlenemedi. Biraz sonra yeniden deneyin.', 503)
-    if kd and not kd.izin:
-        olc(basarili=False, hata='kota')
-        return _kota_dolu(kd)
+    kd, engel = _kota_denetle(izi)
+    if engel:
+        olc(basarili=False, hata=engel)
+        return _kota_yaniti(kd, engel)
 
     try:
         if bicim == 'pdf' or _degisiklik_var(duzeltmeler, eklemeler, paragraflar, resimler, isaretler):
@@ -200,29 +195,112 @@ def _isle(bicim):
         return _hata(f'{adi} {mb(len(sonuc))} MB; sunucunun gönderebileceği sınırı '
                      f'({mb(AZAMI_YANIT)} MB) aşıyor.', 413)
 
-    kullanilan = None
-    if kd:
-        try:
-            kullanilan = kota.say(kd, izi)
-        except vt.DepoHatasi:
-            # Yazılamadı ya da sonucu bilinmiyor: kullanıcı işini kaybetmesin, dosya gider.
-            log.error('kota sayılamadı; dosya yine gönderildi')
-        else:
-            if kullanilan is None:      # sınır bu istekle aynı anda doldu
-                kd.kullanilan = kd.sinir
-                olc(basarili=False, hata='kota')
-                return _kota_dolu(kd)
+    kullanilan, doldu = _kota_say(kd, izi)
+    if doldu:
+        olc(basarili=False, hata='kota')
+        return _kota_dolu(kd)
     olc(uyari=len(uyarilar))
 
     kok = PurePath(ad).stem or 'belge'
     indirme = f'{kok}-duzenlenmis.pdf' if bicim == 'pdf' else f'{kok}.{uzanti}'
-    yanit = send_file(io.BytesIO(sonuc), mimetype=mime, as_attachment=True, download_name=indirme)
+    return _dosya_yaniti(sonuc, mime, indirme, uyarilar, kd, kullanilan)
+
+
+def _kota_denetle(izi):
+    """Üretimden ÖNCE: (kd, engel). engel 'kota_okunamadi' ya da 'kota' ise iş yapılmaz; kd None: kotasız."""
+    try:
+        kd = kota.durum(g.kullanici_nesnesi, izi)
+    except vt.DepoHatasi:
+        log.warning('kota durumu okunamadı (üretim)')
+        return None, 'kota_okunamadi'
+    if kd and not kd.izin:
+        return kd, 'kota'
+    return kd, None
+
+
+def _kota_yaniti(kd, engel):
+    if engel == 'kota_okunamadi':
+        return _hata('Belge hakkınız denetlenemedi. Biraz sonra yeniden deneyin.', 503)
+    return _kota_dolu(kd)
+
+
+def _kota_say(kd, izi):
+    """Üretim BAŞARILIYSA: (kullanilan, doldu). doldu: sınır bu istekle aynı anda doldu, dosya gönderilmez.
+    Yazılamadı ya da sonucu bilinmiyorsa kullanıcı işini kaybetmesin: dosya gider, log'a düşer."""
+    if not kd:
+        return None, False
+    try:
+        kullanilan = kota.say(kd, izi)
+    except vt.DepoHatasi:
+        log.error('kota sayılamadı; dosya yine gönderildi')
+        return None, False
+    if kullanilan is None:
+        kd.kullanilan = kd.sinir
+        return None, True
+    return kullanilan, False
+
+
+def _dosya_yaniti(sonuc, mime, ad, uyarilar, kd, kullanilan):
+    yanit = send_file(io.BytesIO(sonuc), mimetype=mime, as_attachment=True, download_name=ad)
     if uyarilar:
         yanit.headers['X-Uyarilar'] = base64.b64encode(
             json.dumps(uyarilar, ensure_ascii=False).encode('utf-8')).decode('ascii')
     if kullanilan is not None:
         yanit.headers['X-Kota'] = f'{kullanilan}/{kd.sinir}'
     return yanit
+
+
+@pdf_bp.route('/api/birlestir', methods=['POST'])
+@login_required
+def birlestir_():
+    """1.24: birden çok PDF tek belgede, gönderilen sırayla (`pdf` alanı tekrarlanır). `amac`:
+    'ac' — tarayıcı birleşen belgeyi düzenleyicide açar, belge hakkından sayılmaz (düzenlenip
+    indirilince o belge sayılır); 'indir' — birleşen belge bir belge sayılır (kullanıcı kararı,
+    29.11.2026). Aynı dosyalar aynı sırayla aynı baytları verir: ay içinde bir kez sayılır."""
+    bas = time.monotonic()
+    amac = request.form.get('amac')
+    dosyalar = []
+    sonuc = None
+
+    def olc(**ek):
+        _olcum('birlestirildi', bas, sonuc, dosya=len(dosyalar) or None, **ek)
+
+    if amac not in ('ac', 'indir'):
+        return _hata('Geçersiz istek.')
+    try:
+        for i, f in enumerate(request.files.getlist('pdf'), 1):
+            veri = f.read(AZAMI_DOSYA + 1)
+            if len(veri) > AZAMI_DOSYA:
+                raise motor.PdfHatasi(f'{i}. dosya çok büyük. Üst sınır {mb(AZAMI_DOSYA)} MB.', kod='boyut')
+            if not veri:
+                raise motor.PdfHatasi(f'{i}. dosya boş.')
+            dosyalar.append((f.filename or 'belge.pdf', veri))
+        sonuc, sayfa, uyarilar = motor.birlestir(dosyalar)
+    except motor.PdfHatasi as e:
+        olc(basarili=False, hata=e.kod)
+        return _hata(str(e))
+    except Exception:
+        log.exception('birleştirme başarısız')
+        olc(basarili=False, hata='beklenmeyen')
+        return _hata('PDF\'ler birleştirilemedi. Beklenmeyen bir hata oldu.', 500)
+
+    if len(sonuc) > AZAMI_YANIT:
+        olc(basarili=False, hata='yanit')
+        return _hata(f'Birleşen PDF {mb(len(sonuc))} MB; sunucunun gönderebileceği sınırı '
+                     f'({mb(AZAMI_YANIT)} MB) aşıyor.', 413)
+    kd = kullanilan = None
+    if amac == 'indir':
+        izi = kullanim.parmak_izi(sonuc)
+        kd, engel = _kota_denetle(izi)
+        if not engel:
+            kullanilan, doldu = _kota_say(kd, izi)
+            engel = 'kota' if doldu else None
+        if engel:
+            olc(basarili=False, hata=engel)
+            return _kota_yaniti(kd, engel)
+    olc(sayfa=sayfa, uyari=len(uyarilar))
+    kok = PurePath(dosyalar[0][0]).stem or 'belge'
+    return _dosya_yaniti(sonuc, 'application/pdf', f'{kok}-birlesik.pdf', uyarilar, kd, kullanilan)
 
 
 def _degisiklik_var(*listeler):

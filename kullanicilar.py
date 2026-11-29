@@ -77,6 +77,8 @@ _SEMA = [
     # 1.23: eklenen vurgu ve çizgi (düz çizgi + kalem izi) sayısı, ayrı ayrı (kullanıcı kararı 29.11.2026).
     "ALTER TABLE kullanim_olayi ADD COLUMN IF NOT EXISTS vurgu INTEGER",
     "ALTER TABLE kullanim_olayi ADD COLUMN IF NOT EXISTS cizgi INTEGER",
+    # 1.24: birleştirilen dosya sayısı (kullanıcı kararı 29.11.2026).
+    "ALTER TABLE kullanim_olayi ADD COLUMN IF NOT EXISTS dosya INTEGER",
     # 1.9: hesap (ödeyen birim) ve aylık belge kotası (planlar.py, kota.py).
     # Hesap kullanıcıdan ayrı: ekip planında birden çok kullanıcı aynı hesaba bağlanır.
     """CREATE TABLE IF NOT EXISTS hesap (

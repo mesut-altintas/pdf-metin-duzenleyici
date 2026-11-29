@@ -48,6 +48,19 @@ Satışa (SaaS) hazırlığın ödemesiz ilk aşaması. Ödeme, e-postayla kayı
   açılınca uyarı düğmelerin üstünde çıkar; değişiklikler yerinde kalır, plan
   değişirse aynı sayfadan indirilebilir.
 
+## Birleştirme (1.24, `/api/birlestir`)
+
+Kullanıcı kararı (29.11.2026): birleşen belge **tek belge**. "Birleştir ve indir" birleşen
+PDF'in parmak iziyle yukarıdaki 1–4'ü uygular (önce denetim, başarıdan sonra sayma;
+iki adım `_kota_denetle` / `_kota_say`, `/api/uret` ile ortak). Birleştirme ucuz olduğu
+için parmak izi çıksın diye denetimden önce yapılır. "Düzenleyicide aç" saymaz: belge
+düzenlenip üretilince o belge sayılır. Aynı dosyalar aynı sırayla aynı baytları verir
+(`no_new_id`), yani ay içinde bir kez sayılır; sıra değişirse başka belge.
+
+Bilerek açık: "Düzenleyicide aç" birleşen PDF'i tarayıcıya gönderir (düzenleyici onu
+`/api/uret`'e geri yollamak zorunda). Tarayıcının geliştirici araçlarını bilen biri bu
+dosyayı saklayabilir; birleştirme bu yoldan belge hakkına sayılmadan alınmış olur.
+
 ## Bilinen dar pencere
 
 Kota dolu ve aynı yeni belge iki sekmeden aynı anda gönderilirse: biri işareti koyup

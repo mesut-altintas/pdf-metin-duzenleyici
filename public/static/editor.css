@@ -635,3 +635,28 @@ a.dugme { display: inline-block; text-decoration: none; }
   }
   .isaret-cubuk .renkler, .isaret-cubuk .kalinliklar { gap: 10px; }
 }
+
+/* ---------- PDF birleştirme (1.24) ---------- */
+.birlestir {
+  background: var(--yuzey); border: 1px solid #e3e7ee; border-radius: 14px; padding: 16px 18px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.birlestir h2 { margin: 0; font-size: 18px; }
+.birlestir .kucuk-not { margin: 0; }
+.birlestir-listesi { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.birlestir-listesi li {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+  border: 1px solid var(--cizgi); border-radius: 8px; background: var(--zemin);
+}
+.birlestir-listesi .sira { flex: none; min-width: 1.6em; color: var(--soluk); font-variant-numeric: tabular-nums; }
+.birlestir-listesi .ad { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.birlestir-listesi .boyut { flex: none; color: var(--soluk); font-size: 13px; }
+.birlestir-listesi .dugme { flex: none; min-width: 34px; padding: 4px 8px; }
+.birlestir-dugmeler { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.birlestir-dugmeler .bosluk { flex: 1; }
+.birlestir #birlestir-toplam.hata { color: var(--hata); }
+@media (max-width: 600px) {
+  .birlestir { padding: 12px; }
+  .birlestir-listesi li { padding: 6px 8px; gap: 6px; }
+  .birlestir-dugmeler .dugme.birincil, .birlestir-dugmeler #birlestir-indir { flex: 1 1 100%; }
+}

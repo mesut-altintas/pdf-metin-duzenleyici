@@ -92,7 +92,8 @@ def test_dosya_adi_ve_hata_metni_kaydedilmez(app, ornek):
     assert kolonlar == {'id', 'zaman', 'kullanici', 'tur', 'basarili', 'hata', 'sayfa', 'boyut',
                         'duzeltme', 'ekleme', 'uyari', 'sure_ms', 'belge', 'resim',   # resim: sayı (1.17)
                         'imza',                                                      # imza: sayı (1.21)
-                        'vurgu', 'cizgi'}                                            # sayı (1.23)
+                        'vurgu', 'cizgi',                                            # sayı (1.23)
+                        'dosya'}                                                     # birleşen dosya (1.24)
 
 
 def test_istemci_olaylari_ve_dogrulama(app):
@@ -231,3 +232,16 @@ def test_vurgu_ve_cizgi_ayri_sayilir(app, ornek):
     deger = {e: d for d, e in re.findall(r'<span class="deger">(\d+)</span><span class="etiket">([^<]+)</span>', sayfa)}
     assert (deger['Vurgu'], deger['Çizgi']) == ('1', '2')
     assert '<th>Vurgu</th><th>Çizgi</th>' in sayfa and '1 vurgu' in sayfa and '2 çizgi' in sayfa
+
+
+def test_birlestirme_yonetimde_ayri_gorunur(app):
+    """Kullanıcı kararı (29.11.2026): Yönetim > Kullanım'da "Birleştirilen" ve olayda dosya sayısı."""
+    from tests.test_birlestirme import _pdf
+    ist = _giris(app)
+    r = ist.post('/api/birlestir', headers=_xhr(ist), data={
+        'amac': 'indir', 'pdf': [(io.BytesIO(_pdf(n)), f'{n}.pdf') for n in 'ABC']})
+    assert r.status_code == 200, r.get_data(as_text=True)[:300]
+    sayfa = ist.get('/yonetim/kullanim').get_data(as_text=True)
+    deger = {e: d for d, e in re.findall(r'<span class="deger">(\d+)</span><span class="etiket">([^<]+)</span>', sayfa)}
+    assert deger['Birleştirilen'] == '1'
+    assert '<th>Birleştirilen</th>' in sayfa and 'PDF birleştirdi' in sayfa and '3 dosya' in sayfa

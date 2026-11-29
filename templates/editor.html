@@ -13,16 +13,32 @@
   </div>
 
   <label class="birak" id="birak">
-    <input type="file" id="dosya" accept="application/pdf,.pdf">
+    <input type="file" id="dosya" accept="application/pdf,.pdf" multiple>
     <span class="birak-simge" aria-hidden="true">
       <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m6 10 6-6 6 6"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
     </span>
     <span class="birak-baslik masaustu-yalniz">PDF'i buraya sürükleyin</span>
     <span class="birak-ya-da masaustu-yalniz">ya da</span>
     <strong class="birak-dugme"><span class="masaustu-yalniz">Bilgisayardan </span>PDF seçin</strong>
-    <span class="kucuk-not">En fazla {{ azami_mb }} MB · {{ azami_sayfa }} sayfa</span>
+    <span class="kucuk-not">En fazla {{ azami_mb }} MB · {{ azami_sayfa }} sayfa · Birden çok PDF seçerseniz birleştirilir</span>
   </label>
   <p id="yukle-durum" class="durum" hidden></p>
+  <!-- 1.24: birden çok PDF seçilince birleştirme listesi; sıra yalnız dosya düzeyinde (kullanıcı kararı). -->
+  <section id="birlestir" class="birlestir" aria-labelledby="birlestir-baslik" hidden>
+    <h2 id="birlestir-baslik">PDF'leri birleştir</h2>
+    <p class="kucuk-not">Birleşen belgede dosyalar bu sırayla yer alır; oklarla değiştirebilirsiniz. Birleşen belge
+      en çok {{ azami_sayfa }} sayfa, dosyaların toplamı en çok {{ azami_mb }} MB olabilir.</p>
+    <ol id="birlestir-listesi" class="birlestir-listesi"></ol>
+    <p class="kucuk-not" id="birlestir-toplam"></p>
+    <div class="birlestir-dugmeler">
+      <button type="button" class="dugme ikincil" id="birlestir-ekle">＋ PDF ekle</button>
+      <button type="button" class="dugme bag" id="birlestir-vazgec">Vazgeç</button>
+      <span class="bosluk"></span>
+      <button type="button" class="dugme ikincil" id="birlestir-indir">Birleştir ve indir</button>
+      <button type="button" class="dugme birincil" id="birlestir-ac">Düzenleyicide aç</button>
+    </div>
+    <p id="birlestir-durum" class="durum" hidden></p>
+  </section>
   {% if kota %}
   <p class="kota-notu" id="kota-notu">{{ kota_plan }} plan · bu ay <strong id="kota-kullanilan">{{ kota.kullanilan }}</strong> / {{ kota.sinir }} belge
     {%- if kota.mesaj %}<span class="kota-dolu">{{ kota.mesaj }}</span>{% endif %}</p>

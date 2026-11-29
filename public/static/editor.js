@@ -140,17 +140,18 @@
   const girdi = $('#dosya');
   const yukleDurum = $('#yukle-durum');
 
-  girdi.addEventListener('change', () => { if (girdi.files[0]) dosyaAc(girdi.files[0]); });
+  girdi.addEventListener('change', () => {
+    const secilen = Array.from(girdi.files || []);
+    girdi.value = '';
+    dosyalariAl(secilen);
+  });
   ['dragenter', 'dragover'].forEach((t) => birak.addEventListener(t, (e) => {
     e.preventDefault(); birak.classList.add('uzerinde');
   }));
   ['dragleave', 'drop'].forEach((t) => birak.addEventListener(t, (e) => {
     e.preventDefault(); birak.classList.remove('uzerinde');
   }));
-  birak.addEventListener('drop', (e) => {
-    const f = e.dataTransfer.files && e.dataTransfer.files[0];
-    if (f) dosyaAc(f);
-  });
+  birak.addEventListener('drop', (e) => dosyalariAl(e.dataTransfer.files));
 
   async function dosyaAc(f) {
     if (!/\.pdf$/i.test(f.name) && f.type !== 'application/pdf') {
@@ -216,6 +217,149 @@
     indirildi = true;
     girdi.click();
   });
+
+  // ---------- PDF birleştirme (1.24) ----------
+  // Birden çok PDF seçilince ya da bırakılınca (liste açıkken her yeni dosya da) birleştirme listesine
+  // girer. Sıra yalnız dosya düzeyinde (kullanıcı kararı, docs/birlestirme.md). Sunucu verilen sırayla
+  // birleştirir: "Düzenleyicide aç" birleşen belgeyi açar (belge hakkı düzenlenip indirilince sayılır),
+  // "Birleştir ve indir" doğrudan indirir (birleşen belge bir belge sayılır).
+  const AZAMI_BIRLESTIRME = 20;           // motor.AZAMI_BIRLESTIRME
+  let birlesecek = [];                    // File[], birleşme sırasıyla
+  let birlestiriliyor = false;
+  const pdfMi = (f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf';
+  // 0,1 MB'tan küçük dosya "0,0 MB" görünmesin (boş sanılır).
+  const dosyaBoyutu = (n) => (n < 100_000 ? `${Math.max(1, Math.round(n / 1000))} KB` : `${mbYaz(n)} MB`);
+
+  function dosyalariAl(dosyalar) {
+    const gelen = Array.from(dosyalar || []);
+    if (!gelen.length || birlestiriliyor) return;
+    if (gelen.length === 1 && !birlesecek.length) { dosyaAc(gelen[0]); return; }
+    const reddedilen = gelen.filter((f) => !pdfMi(f));
+    const pdfler = gelen.filter(pdfMi);
+    const yer = Math.max(0, AZAMI_BIRLESTIRME - birlesecek.length);
+    birlesecek = birlesecek.concat(pdfler.slice(0, yer));
+    const notlar = [];
+    if (reddedilen.length) notlar.push(`${reddedilen.map((f) => f.name).join(', ')}: PDF değil, listeye alınmadı.`);
+    if (pdfler.length > yer) {
+      notlar.push(`Bir seferde en çok ${AZAMI_BIRLESTIRME} PDF birleştirilebilir; ${pdfler.length - yer} dosya alınmadı.`);
+    }
+    durum($('#birlestir-durum'), notlar.join(' '), notlar.length > 0);
+    durum(yukleDurum, '');
+    birlestirmeyiCiz();
+  }
+
+  function birlestirmeyiCiz() {
+    $('#birlestir').hidden = birlesecek.length === 0;
+    const ol = $('#birlestir-listesi');
+    ol.textContent = '';
+    const dugme = (metin, is, i, etiket, kapali) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'dugme ikincil kucuk';
+      b.textContent = metin;
+      b.dataset.is = is;
+      b.dataset.i = String(i);
+      b.setAttribute('aria-label', etiket);
+      b.disabled = kapali || birlestiriliyor;
+      return b;
+    };
+    birlesecek.forEach((f, i) => {
+      const li = document.createElement('li');
+      const sira = document.createElement('span');
+      sira.className = 'sira';
+      sira.textContent = `${i + 1}.`;
+      const ad = document.createElement('span');
+      ad.className = 'ad';
+      ad.textContent = f.name;
+      ad.title = f.name;
+      const boyut = document.createElement('span');
+      boyut.className = 'boyut';
+      boyut.textContent = dosyaBoyutu(f.size);
+      li.append(sira, ad, boyut,
+        dugme('↑', 'yukari', i, `${f.name}: yukarı taşı`, i === 0),
+        dugme('↓', 'asagi', i, `${f.name}: aşağı taşı`, i === birlesecek.length - 1),
+        dugme('✕', 'cikar', i, `${f.name}: listeden çıkar`, false));
+      ol.appendChild(li);
+    });
+    const toplam = birlesecek.reduce((t, f) => t + f.size, 0);
+    const asti = toplam > AZAMI;
+    const az = birlesecek.length < 2;
+    const t = $('#birlestir-toplam');
+    t.textContent = az ? 'Birleştirmek için en az iki PDF gerekir.'
+      : asti ? `Dosyaların toplamı ${mbYaz(toplam)} MB; en çok ${AZAMI_MB} MB birleştirilebilir. Bir dosyayı çıkarın.`
+        : `${birlesecek.length} dosya, toplam ${dosyaBoyutu(toplam)}.`;
+    t.classList.toggle('hata', asti);
+    $('#birlestir-ac').disabled = az || asti || birlestiriliyor;
+    $('#birlestir-indir').disabled = az || asti || birlestiriliyor;
+    $('#birlestir-ekle').disabled = birlesecek.length >= AZAMI_BIRLESTIRME || birlestiriliyor;
+    $('#birlestir-vazgec').disabled = birlestiriliyor;
+  }
+
+  $('#birlestir-listesi').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-is]');
+    if (!b || birlestiriliyor) return;
+    const i = Number(b.dataset.i);
+    let odak = null;
+    if (b.dataset.is === 'yukari' && i > 0) {
+      [birlesecek[i - 1], birlesecek[i]] = [birlesecek[i], birlesecek[i - 1]];
+      odak = [i - 1, 'yukari'];
+    } else if (b.dataset.is === 'asagi' && i < birlesecek.length - 1) {
+      [birlesecek[i], birlesecek[i + 1]] = [birlesecek[i + 1], birlesecek[i]];
+      odak = [i + 1, 'asagi'];
+    } else if (b.dataset.is === 'cikar') {
+      birlesecek.splice(i, 1);
+    }
+    durum($('#birlestir-durum'), '');
+    birlestirmeyiCiz();
+    // Klavyeyle taşırken odak taşınan dosyanın düğmesinde kalsın (en üste / alta varınca öbür okta).
+    if (odak) {
+      const sec = (is) => document.querySelector(`#birlestir-listesi button[data-is="${is}"][data-i="${odak[0]}"]`);
+      const hedef = sec(odak[1]);
+      (hedef && !hedef.disabled ? hedef : sec(odak[1] === 'yukari' ? 'asagi' : 'yukari'))?.focus();
+    }
+  });
+  $('#birlestir-ekle').addEventListener('click', () => girdi.click());
+  $('#birlestir-vazgec').addEventListener('click', () => {
+    birlesecek = [];
+    durum($('#birlestir-durum'), '');
+    birlestirmeyiCiz();
+  });
+
+  async function birlestirGonder(amac) {
+    const d = $('#birlestir-durum');
+    const fd = new FormData();
+    fd.append('amac', amac);
+    birlesecek.forEach((f) => fd.append('pdf', f, f.name));
+    birlestiriliyor = true;
+    birlestirmeyiCiz();
+    durum(d, 'PDF\'ler birleştiriliyor…');
+    try {
+      const yanit = await istek('/api/birlestir', fd);
+      kotaBaslik(yanit.headers.get('X-Kota'));
+      const uyarilar = uyariCoz(yanit.headers.get('X-Uyarilar'));
+      const ad = dosyaAdi(yanit, '-birlesik.pdf');
+      const blob = await yanit.blob();
+      if (amac === 'indir') {
+        blobIndir(blob, ad);
+        durum(d, [`İndirildi: ${ad}.`].concat(uyarilar).join(' '));
+        return;
+      }
+      durum(d, '');
+      await dosyaAc(new File([blob], ad, { type: 'application/pdf' }));
+      // Açılamadıysa (hata yükleme kutusunda) liste durur, yeniden denenebilir.
+      if (!$('#calisma').hidden) {
+        birlesecek = [];
+        if (uyarilar.length) uyarilariGoster(uyarilar);
+      }
+    } catch (e) {
+      uretimHatasi(d, e, 'PDF\'ler birleştirilmedi');
+    } finally {
+      birlestiriliyor = false;
+      birlestirmeyiCiz();
+    }
+  }
+  $('#birlestir-ac').addEventListener('click', () => birlestirGonder('ac'));
+  $('#birlestir-indir').addEventListener('click', () => birlestirGonder('indir'));
 
   // ---------- Sayfaları çizme ----------
 
@@ -718,7 +862,7 @@
     const m = cd.match(/filename\*=UTF-8''([^;]+)/i);
     if (m) { try { return decodeURIComponent(m[1]); } catch (_) { /* geç */ } }
     const m2 = cd.match(/filename="?([^";]+)"?/i);
-    return m2 ? m2[1] : dosya.name.replace(/\.pdf$/i, '') + (yedek || '-duzenlenmis.pdf');
+    return m2 ? m2[1] : (dosya ? dosya.name : 'belge.pdf').replace(/\.pdf$/i, '') + (yedek || '-duzenlenmis.pdf');
   }
 
   function eklemeListesi() {

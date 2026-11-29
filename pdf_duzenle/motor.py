@@ -34,6 +34,7 @@ AZAMI_DUZELTME = 500
 AZAMI_EKLEME = 200
 AZAMI_RESIM = 20               # farklı resim (içerikten)
 AZAMI_YERLESIM = 200           # sayfalara konan resim, başka sayfaya kopyalar dahil (1.22)
+AZAMI_BIRLESTIRME = 20        # bir seferde birleşen PDF (1.24)
 AZAMI_ISARET = 300             # vurgu + düz çizgi + kalem izi (1.23)
 AZAMI_NOKTA = 2000             # bir kalem izinde (tarayıcı sadeleştirip gönderir)
 AZAMI_TOPLAM_NOKTA = 20000
@@ -1751,6 +1752,53 @@ def _sayfaya_vurgu_koy(doc, pno, vurgular, uyarilar):
         a = page.add_highlight_annot(quads=dortgenler)
         a.set_colors(stroke=_rgb(v['renk']))
         a.update()
+
+
+# ---------------------------------------------------------------- PDF birleştirme (1.24)
+# Kullanıcı kararları (29.11.2026, docs/birlestirme.md): yalnız dosya sırası (sayfa düzeyinde
+# işlem yok); birleşen belge tek belge sayılır. Ölçüm (PyMuPDF 1.28.2): insert_pdf sayfa boyutunu,
+# döndürmeyi, açıklamaları, form alanlarını (aynı adlıya numara ekler, değer kalır) ve
+# bağlantıları (yeni sayfa numarasına) taşıyor; yer imlerini taşımıyor — burada kaydırılarak
+# eklenir. `no_new_id`: aynı dosyalar aynı sırayla aynı baytları verir (aynı belge sayılsın).
+
+def birlestir(dosyalar):
+    """[(ad, bayt)] → (birleşmiş PDF, sayfa sayısı, uyarılar); verilen sırayla. Önce bütün
+    dosyalar açılıp denetlenir, sonra birleştirilir: biri geçersizse hiçbir şey üretilmez."""
+    if not isinstance(dosyalar, list) or len(dosyalar) < 2:
+        raise PdfHatasi('Birleştirmek için en az iki PDF seçin.', kod='liste')
+    if len(dosyalar) > AZAMI_BIRLESTIRME:
+        raise PdfHatasi(f'Bir seferde en fazla {AZAMI_BIRLESTIRME} PDF birleştirilebilir.', kod='liste')
+    kaynaklar = []
+    for i, (ad, veri) in enumerate(dosyalar, 1):
+        kim = f'{i}. dosya ({_kisalt(ad or "adsız", 40)})'
+        try:
+            doc = _ac(veri)
+        except PdfHatasi as e:
+            raise PdfHatasi(f'{kim}: {e}', kod=e.kod)
+        # Sayfa ekleme / çıkarma ("assemble") izni ya da değiştirme izni olmalı (PDF 1.7, 7.6.3.2).
+        if not (doc.permissions & (fitz.PDF_PERM_MODIFY | fitz.PDF_PERM_ASSEMBLE)):
+            raise PdfHatasi(f'{kim}: bu PDF\'in sahibi birleştirilmesine izin vermiyor.', kod='izin')
+        kaynaklar.append(doc)
+    toplam = sum(d.page_count for d in kaynaklar)
+    if toplam > AZAMI_SAYFA:
+        raise PdfHatasi(f'Birleşen belge {toplam} sayfa olur; en fazla {AZAMI_SAYFA} sayfa açılabilir.',
+                        kod='sayfa_siniri')
+    hedef = fitz.open()
+    yer_imleri = []
+    uyarilar = []
+    for doc in kaynaklar:
+        kayma = hedef.page_count
+        for seviye, baslik, sayfa in doc.get_toc(simple=True):
+            yer_imleri.append([seviye, baslik, sayfa + kayma if sayfa > 0 else -1])
+        hedef.insert_pdf(doc)
+    if yer_imleri:
+        try:
+            hedef.set_toc(yer_imleri)
+        except Exception:
+            uyarilar.append('Dosyaların yer imleri (içindekiler) birleşen belgeye aktarılamadı.')
+    if hedef.page_count != toplam:
+        raise PdfHatasi('Beklenmeyen bir hata oldu (sayfa sayısı tutmadı); PDF oluşturulmadı.')
+    return hedef.tobytes(garbage=3, deflate=True, no_new_id=True), toplam, uyarilar
 
 
 # ---------------------------------------------------------------- paragraf düzenleme
