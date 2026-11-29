@@ -28,6 +28,7 @@
     <div class="ozet-kutu"><span class="deger">{{ toplam.cizgi }}</span><span class="etiket">Çizgi</span></div>
     <div class="ozet-kutu"><span class="deger">{{ toplam.cevrilen }}</span><span class="etiket">Word / Excel'e çevrilen</span></div>
     <div class="ozet-kutu"><span class="deger">{{ toplam.birlestirilen }}</span><span class="etiket">Birleştirilen</span></div>
+    <div class="ozet-kutu"><span class="deger">{{ toplam.taranan }}</span><span class="etiket">Taranan</span></div>
     <div class="ozet-kutu"><span class="deger">{{ toplam.indirilen }}</span><span class="etiket">İndirilen / paylaşılan</span></div>
     <div class="ozet-kutu {{ 'sorunlu' if toplam.sorun else '' }}"><span class="deger">{{ toplam.sorun }}</span><span class="etiket">Sorun</span></div>
   </section>
@@ -39,7 +40,7 @@
     <table class="tablo">
       <thead>
         <tr><th>Kullanıcı</th><th>Giriş</th><th>Açılan PDF</th><th>Farklı dosya</th><th>Sayfa</th>
-            <th>Oluşturulan</th><th>Değiştirilen metin</th><th>Eklenen metin</th><th>İmza</th><th>Vurgu</th><th>Çizgi</th><th>Çevrilen</th><th>Birleştirilen</th><th>İndirilen</th><th>Sorun</th><th>Son kullanım</th></tr>
+            <th>Oluşturulan</th><th>Değiştirilen metin</th><th>Eklenen metin</th><th>İmza</th><th>Vurgu</th><th>Çizgi</th><th>Çevrilen</th><th>Birleştirilen</th><th>Taranan</th><th>İndirilen</th><th>Sorun</th><th>Son kullanım</th></tr>
       </thead>
       <tbody>
         {% for r in satirlar %}
@@ -57,6 +58,7 @@
           <td data-etiket="Çizgi">{{ r.cizgi }}</td>
           <td data-etiket="Çevrilen">{{ r.cevrilen }}</td>
           <td data-etiket="Birleştirilen">{{ r.birlestirilen }}</td>
+          <td data-etiket="Taranan">{{ r.taranan }}</td>
           <td data-etiket="İndirilen">{{ r.indirilen }}</td>
           <td data-etiket="Sorun">{{ r.sorun }}</td>
           <td class="kucuk-not" data-etiket="Son kullanım">{{ r.son|tarihsaat }}</td>

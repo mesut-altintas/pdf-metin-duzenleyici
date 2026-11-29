@@ -23,6 +23,33 @@
     <span class="kucuk-not">En fazla {{ azami_mb }} MB · {{ azami_sayfa }} sayfa · Birden çok PDF seçerseniz birleştirilir</span>
   </label>
   <p id="yukle-durum" class="durum" hidden></p>
+  <!-- 1.25: kâğıt belgeyi kamerayla (bilgisayarda fotoğraftan) tarama. -->
+  <div class="tara-giris">
+    <button type="button" class="dugme ikincil" id="tara-ac">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></svg>
+      Kâğıt belge tara
+    </button>
+    <span class="kucuk-not">Telefonda kamera açılır; bilgisayarda belgenin fotoğrafını seçersiniz.</span>
+    <input type="file" id="tara-kamera" accept="image/*" capture="environment" hidden>
+    <input type="file" id="tara-dosya" accept="image/*" multiple hidden>
+  </div>
+  <section id="tarama" class="birlestir tarama" aria-labelledby="tarama-baslik" data-azami-sayfa="{{ azami_sayfa }}" hidden>
+    <h2 id="tarama-baslik">Kâğıt belge tara</h2>
+    <p class="kucuk-not">Sayfanın köşeleri kendiliğinden bulunur; düzeltmek için sayfaya dokunun. Her sayfa A4'e
+      sığdırılır. En çok {{ azami_sayfa }} sayfa, toplam {{ azami_mb }} MB.</p>
+    <div class="arac-secim tarama-modu" id="tarama-modu" role="radiogroup" aria-label="Görüntü"></div>
+    <ol id="tarama-listesi" class="tarama-listesi"></ol>
+    <p class="kucuk-not" id="tarama-toplam"></p>
+    <div class="birlestir-dugmeler">
+      <button type="button" class="dugme ikincil" id="tara-kamera-dugme" hidden>Fotoğraf çek</button>
+      <button type="button" class="dugme ikincil" id="tara-ekle">＋ Fotoğraf ekle</button>
+      <button type="button" class="dugme bag" id="tarama-vazgec">Vazgeç</button>
+      <span class="bosluk"></span>
+      <button type="button" class="dugme ikincil" id="tarama-indir">PDF olarak indir</button>
+      <button type="button" class="dugme birincil" id="tarama-ac">Düzenleyicide aç</button>
+    </div>
+    <p id="tarama-durum" class="durum" hidden></p>
+  </section>
   <!-- 1.24: birden çok PDF seçilince birleştirme listesi; sıra yalnız dosya düzeyinde (kullanıcı kararı). -->
   <section id="birlestir" class="birlestir" aria-labelledby="birlestir-baslik" hidden>
     <h2 id="birlestir-baslik">PDF'leri birleştir</h2>
@@ -411,6 +438,29 @@
   </form>
 </dialog>
 
+<!-- 1.25: taranan sayfanın köşelerini düzeltme. -->
+<dialog id="kose-pencere" class="pencere kose-pencere">
+  <form id="kose-form">
+    <h2>Köşeleri düzelt</h2>
+    <p class="kucuk-not">Dört köşeyi kâğıdın köşelerine sürükleyin<span class="masaustu-yalniz"> (seçiliyken ok tuşlarıyla da kayar)</span>.</p>
+    <div class="kose-alan" id="kose-alan">
+      <img id="kose-resim" alt="Taranan fotoğraf" draggable="false">
+      <svg class="kose-cizgi" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true"><polygon id="kose-dortgen" points="0,0 1,0 1,1 0,1"/></svg>
+      <button type="button" class="kose-tutamac" data-k="0" aria-label="Sol üst köşe"></button>
+      <button type="button" class="kose-tutamac" data-k="1" aria-label="Sağ üst köşe"></button>
+      <button type="button" class="kose-tutamac" data-k="2" aria-label="Sağ alt köşe"></button>
+      <button type="button" class="kose-tutamac" data-k="3" aria-label="Sol alt köşe"></button>
+    </div>
+    <p class="durum hata" id="kose-hata" hidden></p>
+    <div class="pencere-eylem">
+      <button type="button" class="dugme ikincil" id="kose-tum">Fotoğrafın tamamı</button>
+      <span class="bosluk"></span>
+      <button type="button" class="dugme ikincil" id="kose-vazgec">Vazgeç</button>
+      <button type="submit" class="dugme birincil">Tamam</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="onizleme" class="pencere genis">
   <div class="onizleme-ust">
     <h2>Önizleme</h2>
@@ -428,5 +478,6 @@
 <script src="{{ url_for('static', filename='resim.js') }}"></script>
 <script src="{{ url_for('static', filename='imza.js') }}"></script>
 <script src="{{ url_for('static', filename='isaret.js') }}"></script>
+<script src="{{ url_for('static', filename='tarama.js') }}"></script>
 <script src="{{ url_for('static', filename='editor.js') }}"></script>
 {% endblock %}

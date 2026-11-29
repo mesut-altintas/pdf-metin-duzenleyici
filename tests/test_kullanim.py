@@ -245,3 +245,16 @@ def test_birlestirme_yonetimde_ayri_gorunur(app):
     deger = {e: d for d, e in re.findall(r'<span class="deger">(\d+)</span><span class="etiket">([^<]+)</span>', sayfa)}
     assert deger['Birleştirilen'] == '1'
     assert '<th>Birleştirilen</th>' in sayfa and 'PDF birleştirdi' in sayfa and '3 dosya' in sayfa
+
+
+def test_tarama_yonetimde_ayri_gorunur(app):
+    """Kullanıcı kararı (29.11.2026, birleştirmedeki gibi): Yönetim > Kullanım'da "Taranan"."""
+    from tests.test_tarama import _resim
+    ist = _giris(app)
+    r = ist.post('/api/tarama', headers=_xhr(ist), data={
+        'amac': 'ac', 'sayfa': [(io.BytesIO(_resim(300, 400)), 's1.jpg')]})
+    assert r.status_code == 200, r.get_data(as_text=True)[:300]
+    sayfa = ist.get('/yonetim/kullanim').get_data(as_text=True)
+    deger = {e: d for d, e in re.findall(r'<span class="deger">(\d+)</span><span class="etiket">([^<]+)</span>', sayfa)}
+    assert deger['Taranan'] == '1'
+    assert '<th>Taranan</th>' in sayfa and 'Kamerayla taradı' in sayfa

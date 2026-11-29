@@ -5,6 +5,7 @@ import json
 import logging
 import re
 import time
+from datetime import datetime
 from pathlib import PurePath
 
 from flask import Blueprint, g, jsonify, render_template, request, send_file
@@ -13,7 +14,7 @@ import kota
 import kullanicilar as vt
 import kullanim
 from giris import login_required
-from pdf_duzenle import cevir, motor
+from pdf_duzenle import cevir, motor, tarama
 
 pdf_bp = Blueprint('pdf', __name__)
 
@@ -260,10 +261,10 @@ def birlestir_():
     bas = time.monotonic()
     amac = request.form.get('amac')
     dosyalar = []
-    sonuc = None
+    sonuc = sayfa = None
 
     def olc(**ek):
-        _olcum('birlestirildi', bas, sonuc, dosya=len(dosyalar) or None, **ek)
+        _olcum('birlestirildi', bas, sonuc, dosya=len(dosyalar) or None, sayfa=sayfa, **ek)
 
     if amac not in ('ac', 'indir'):
         return _hata('Geçersiz istek.')
@@ -284,9 +285,16 @@ def birlestir_():
         olc(basarili=False, hata='beklenmeyen')
         return _hata('PDF\'ler birleştirilemedi. Beklenmeyen bir hata oldu.', 500)
 
+    kok = PurePath(dosyalar[0][0]).stem or 'belge'
+    return _belge_gonder(sonuc, amac, f'{kok}-birlesik.pdf', uyarilar, olc)
+
+
+def _belge_gonder(sonuc, amac, ad, uyarilar, olc):
+    """Birleştirme ve taramanın ortak sonu: 'indir' oluşan belge bir belge sayılır, 'ac' sayılmaz
+    (düzenleyicide düzenlenip indirilince o belge sayılır; kullanıcı kararları 29.11.2026)."""
     if len(sonuc) > AZAMI_YANIT:
         olc(basarili=False, hata='yanit')
-        return _hata(f'Birleşen PDF {mb(len(sonuc))} MB; sunucunun gönderebileceği sınırı '
+        return _hata(f'Oluşan PDF {mb(len(sonuc))} MB; sunucunun gönderebileceği sınırı '
                      f'({mb(AZAMI_YANIT)} MB) aşıyor.', 413)
     kd = kullanilan = None
     if amac == 'indir':
@@ -298,9 +306,55 @@ def birlestir_():
         if engel:
             olc(basarili=False, hata=engel)
             return _kota_yaniti(kd, engel)
-    olc(sayfa=sayfa, uyari=len(uyarilar))
-    kok = PurePath(dosyalar[0][0]).stem or 'belge'
-    return _dosya_yaniti(sonuc, 'application/pdf', f'{kok}-birlesik.pdf', uyarilar, kd, kullanilan)
+    olc(uyari=len(uyarilar))
+    return _dosya_yaniti(sonuc, 'application/pdf', ad, uyarilar, kd, kullanilan)
+
+
+@pdf_bp.route('/api/tarama/kose', methods=['POST'])
+@login_required
+def tarama_kose():
+    """1.25: fotoğrafın küçültülmüş kopyasında kâğıdın köşeleri (`koseler` ya da bulunamadıysa null).
+    Kullanım kaydına yazılmaz (her fotoğrafta bir istek); hatası tarayıcıda elle seçimle karşılanır."""
+    f = request.files.get('resim')
+    if f is None:
+        return _hata('Fotoğraf gelmedi.')
+    try:
+        koseler = tarama.koseleri_bul(f.read(tarama.KOSE_AZAMI_BAYT + 1))
+    except motor.PdfHatasi as e:
+        return _hata(str(e))
+    except Exception:
+        log.exception('köşe bulma başarısız')
+        return _hata('Köşeler bulunamadı. Köşeleri elle seçin.', 500)
+    return jsonify(koseler=koseler)
+
+
+@pdf_bp.route('/api/tarama', methods=['POST'])
+@login_required
+def tarama_():
+    """1.25: taranmış sayfa görüntüleri (`sayfa` alanı sırayla tekrarlanır; düzleştirilmiş, tarayıcıda
+    işlenmiş) → A4 PDF. `amac` birleştirmedeki gibi: 'ac' saymaz, 'indir' bir belge sayılır."""
+    bas = time.monotonic()
+    amac = request.form.get('amac')
+    sayfalar = []
+    sonuc = None
+
+    def olc(**ek):
+        _olcum('tarandi', bas, sonuc, sayfa=len(sayfalar) or None, **ek)
+
+    if amac not in ('ac', 'indir'):
+        return _hata('Geçersiz istek.')
+    try:
+        sayfalar = [f.read(motor.AZAMI_RESIM_BAYT + 1) for f in request.files.getlist('sayfa')]
+        sonuc, _ = tarama.pdf_olustur(sayfalar)
+    except motor.PdfHatasi as e:
+        olc(basarili=False, hata=e.kod)
+        return _hata(str(e))
+    except Exception:
+        log.exception('tarama PDF\'i oluşturulamadı')
+        olc(basarili=False, hata='beklenmeyen')
+        return _hata('PDF oluşturulamadı. Beklenmeyen bir hata oldu.', 500)
+    ad = datetime.now(kota.ISTANBUL).strftime('tarama-%Y-%m-%d.pdf')
+    return _belge_gonder(sonuc, amac, ad, [], olc)
 
 
 def _degisiklik_var(*listeler):

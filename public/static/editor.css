@@ -658,5 +658,45 @@ a.dugme { display: inline-block; text-decoration: none; }
 @media (max-width: 600px) {
   .birlestir { padding: 12px; }
   .birlestir-listesi li { padding: 6px 8px; gap: 6px; }
-  .birlestir-dugmeler .dugme.birincil, .birlestir-dugmeler #birlestir-indir { flex: 1 1 100%; }
+  .birlestir-dugmeler .dugme.birincil, #birlestir-indir, #tarama-indir { flex: 1 1 100%; }
+}
+
+/* ---------- Kamerayla tarama (1.25) ---------- */
+.tara-giris { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px; margin-top: -8px; }
+.tara-giris .dugme { display: inline-flex; align-items: center; gap: 8px; }
+.tara-giris .kucuk-not { margin: 0; }
+.tarama-modu { align-self: flex-start; }
+.tarama-listesi {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px;
+}
+.tarama-listesi li {
+  display: flex; flex-direction: column; gap: 6px; padding: 8px;
+  border: 1px solid var(--cizgi); border-radius: 8px; background: var(--zemin);
+}
+.tarama-kucuk {
+  display: flex; align-items: center; justify-content: center; aspect-ratio: 1 / 1.414; padding: 0;
+  background: #fff; border: 1px solid var(--cizgi); border-radius: 4px; cursor: pointer; overflow: hidden;
+  color: var(--soluk); font: inherit; font-size: 13px;
+}
+.tarama-kucuk img { display: block; max-width: 100%; max-height: 100%; }
+.tarama-kucuk:focus-visible { outline: 2px solid var(--vurgu); outline-offset: 2px; }
+.tarama-ust { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.tarama-ust .uyari-yazi { color: var(--hata); }
+.tarama-dugmeler { display: flex; gap: 4px; flex-wrap: wrap; }
+.tarama-dugmeler .dugme { flex: 1; min-width: 30px; padding: 4px 6px; }
+.kose-pencere { width: min(760px, calc(100vw - 32px)); }
+.kose-alan { position: relative; width: fit-content; max-width: 100%; margin: 8px auto; touch-action: none; user-select: none; }
+.kose-alan img { display: block; max-width: 100%; max-height: 62vh; max-height: 62dvh; pointer-events: none; }
+.kose-cizgi { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.kose-cizgi polygon { fill: rgba(31, 95, 209, 0.12); stroke: var(--vurgu); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.kose-tutamac {
+  position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; padding: 0; cursor: grab; touch-action: none;
+  background: rgba(255, 255, 255, 0.9); border: 3px solid var(--vurgu); border-radius: 50%;
+}
+.kose-tutamac:focus-visible { outline: 2px solid var(--metin); outline-offset: 2px; }
+@media (pointer: coarse) { .kose-tutamac { width: 34px; height: 34px; margin: -17px 0 0 -17px; } }
+@media (max-width: 600px) {
+  .tarama-listesi { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kose-pencere { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 14px 14px 0 0; }
 }

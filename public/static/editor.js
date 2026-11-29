@@ -361,6 +361,364 @@
   $('#birlestir-ac').addEventListener('click', () => birlestirGonder('ac'));
   $('#birlestir-indir').addEventListener('click', () => birlestirGonder('indir'));
 
+  // ---------- Kamerayla tarama (1.25) ----------
+  // Fotoğraf tarayıcıda küçültülür; küçük bir kopyası köşe bulmaya gider (sunucu, yalnız bellekte).
+  // Kullanıcı köşeleri düzeltir; düzleştirme ve görüntü seçeneği (Belge / Renkli / Siyah-beyaz)
+  // burada (tarama.js), sunucu yalnız sayfaları A4 PDF'e koyar. Akış ve belge hakkı birleştirmedeki
+  // gibi (kullanıcı kararları, docs/tarama.md).
+  const TARAMA_KAYNAK = 2000;               // fotoğrafın tutulan hâli (uzun kenar, piksel)
+  const TARAMA_CIKTI = 1800;                // düzleştirilmiş sayfanın uzun kenarı
+  const TARAMA_KOSE = 800;                  // köşe bulmaya giden kopya (tarama.KOSE_UZUN_KENAR)
+  const TARAMA_SINIR = Number($('#tarama').dataset.azamiSayfa) || 40;
+  let taranan = [];                         // [{id, kaynak, en, boy, koseler, bulundu, donus, cikti, surum}]
+  let taramaSayac = 0;
+  let taramaModu = 'belge';
+  let taramaGonderiliyor = false;
+  let acikKose = null;                      // {id, koseler}
+
+  const tuvalden = (c, tur, kalite) => new Promise((coz, red) => c.toBlob(
+    (b) => (b ? coz(b) : red(new Error('Görüntü hazırlanamadı.'))), tur, kalite));
+  const tuval = (en, boy) => Object.assign(document.createElement('canvas'), { width: en, height: boy });
+
+  async function fotoOku(f) {
+    if (!/^image\//.test(f.type) && !/\.(jpe?g|png|heic|heif|webp)$/i.test(f.name)) throw new Error(`${f.name} bir fotoğraf değil.`);
+    if (f.size > 40_000_000) throw new Error(`${f.name} çok büyük (en çok 40 MB).`);
+    const url = URL.createObjectURL(f);
+    let img;
+    try {
+      img = await resimYukle(url);
+    } catch (_) {
+      throw new Error(`${f.name} açılamadı. JPEG ya da PNG fotoğraf deneyin.`);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+    const o = Math.min(1, TARAMA_KAYNAK / Math.max(img.naturalWidth, img.naturalHeight));
+    const en = Math.max(1, Math.round(img.naturalWidth * o));
+    const boy = Math.max(1, Math.round(img.naturalHeight * o));
+    const c = tuval(en, boy);
+    c.getContext('2d').drawImage(img, 0, 0, en, boy);
+    const ok = Math.min(1, TARAMA_KOSE / Math.max(en, boy));
+    const k = tuval(Math.max(1, Math.round(en * ok)), Math.max(1, Math.round(boy * ok)));
+    k.getContext('2d').drawImage(c, 0, 0, k.width, k.height);
+    return { kaynak: await tuvalden(c, 'image/jpeg', 0.92), kucuk: await tuvalden(k, 'image/jpeg', 0.8), en, boy };
+  }
+
+  // Bulunamadı ya da istek düştü: null (fotoğrafın tamamı seçili gelir, sayfada "kontrol edin").
+  async function koseIste(kucuk) {
+    try {
+      const fd = new FormData();
+      fd.append('resim', kucuk, 'kose.jpg');
+      const j = await (await istek('/api/tarama/kose', fd)).json();
+      return Array.isArray(j.koseler) && Tarama.gecerliMi(j.koseler) ? j.koseler : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function ciktiUret(t) {
+    t.surum += 1;
+    const surum = t.surum;
+    t.cikti = null;
+    taramaCiz();
+    await new Promise((coz) => setTimeout(coz, 0));      // "İşleniyor…" çizilsin
+    const url = URL.createObjectURL(t.kaynak);
+    let img;
+    try { img = await resimYukle(url); } finally { URL.revokeObjectURL(url); }
+    const c = tuval(t.en, t.boy);
+    const ctx = c.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    const k = Tarama.icerAl(t.koseler.map(([x, y]) => [x * t.en, y * t.boy]));
+    const { en, boy } = Tarama.ciktiBoyutu(k, TARAMA_CIKTI);
+    const v = Tarama.duzlestir(ctx.getImageData(0, 0, t.en, t.boy).data, t.en, t.boy, k, en, boy);
+    const mod = taramaModu;
+    if (mod === 'belge') Tarama.belge(v, en, boy);
+    else if (mod === 'sb') Tarama.siyahBeyaz(v, en, boy);
+    let son = tuval(en, boy);
+    son.getContext('2d').putImageData(new ImageData(v, en, boy), 0, 0);
+    if (t.donus) {
+      const dik = t.donus === 90 || t.donus === 270;
+      const d = tuval(dik ? boy : en, dik ? en : boy);
+      const dc = d.getContext('2d');
+      dc.translate(d.width / 2, d.height / 2);
+      dc.rotate((t.donus * Math.PI) / 180);
+      dc.drawImage(son, -en / 2, -boy / 2);
+      son = d;
+    }
+    // Siyah-beyaz PNG'de çok küçük (ölçüldü: ~15 KB), öbürleri JPEG.
+    const blob = await tuvalden(son, mod === 'sb' ? 'image/png' : 'image/jpeg', 0.85);
+    if (surum !== t.surum || !taranan.includes(t)) return;      // bu arada değişti ya da çıkarıldı
+    t.cikti = { blob, url: URL.createObjectURL(blob) };
+    taramaCiz();
+  }
+
+  function taramayiBirak(t) {
+    if (t.cikti) URL.revokeObjectURL(t.cikti.url);
+  }
+
+  async function fotolariEkle(dosyalar, duzelt) {
+    const d = $('#tarama-durum');
+    const notlar = [];
+    for (const f of Array.from(dosyalar || [])) {
+      if (taranan.length >= TARAMA_SINIR) {
+        notlar.push(`Bir seferde en çok ${TARAMA_SINIR} sayfa taranabilir.`);
+        break;
+      }
+      let foto;
+      try {
+        foto = await fotoOku(f);
+      } catch (e) {
+        notlar.push(e.message);
+        continue;
+      }
+      taramaSayac += 1;
+      const t = { id: `t${taramaSayac}`, kaynak: foto.kaynak, en: foto.en, boy: foto.boy, koseler: Tarama.TAM,
+        bulundu: null, donus: 0, cikti: null, surum: 0 };
+      taranan.push(t);
+      taramaCiz();
+      const k = await koseIste(foto.kucuk);
+      t.koseler = k || Tarama.TAM;
+      t.bulundu = !!k;
+      await ciktiUret(t);
+      if (duzelt) koseDuzelt(t.id);
+    }
+    durum(d, notlar.join(' '), notlar.length > 0);
+    durum(yukleDurum, '');
+    taramaCiz();
+  }
+
+  function taramaCiz() {
+    $('#tarama').hidden = taranan.length === 0;
+    const ol = $('#tarama-listesi');
+    ol.textContent = '';
+    const dugme = (metin, is, i, etiket, kapali) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'dugme ikincil kucuk';
+      b.textContent = metin;
+      b.dataset.is = is;
+      b.dataset.i = String(i);
+      b.setAttribute('aria-label', etiket);
+      b.disabled = kapali || taramaGonderiliyor;
+      return b;
+    };
+    taranan.forEach((t, i) => {
+      const li = document.createElement('li');
+      const kucuk = document.createElement('button');
+      kucuk.type = 'button';
+      kucuk.className = 'tarama-kucuk';
+      kucuk.dataset.is = 'kose';
+      kucuk.dataset.i = String(i);
+      kucuk.setAttribute('aria-label', `Sayfa ${i + 1}: köşeleri düzelt`);
+      kucuk.disabled = taramaGonderiliyor;
+      if (t.cikti) {
+        const img = document.createElement('img');
+        img.src = t.cikti.url;
+        img.alt = '';
+        kucuk.appendChild(img);
+      } else {
+        kucuk.textContent = t.bulundu === null ? 'Köşeler aranıyor…' : 'İşleniyor…';
+      }
+      const ust = document.createElement('div');
+      ust.className = 'tarama-ust';
+      const ad = document.createElement('strong');
+      ad.textContent = `Sayfa ${i + 1}`;
+      ust.appendChild(ad);
+      if (t.bulundu === false) {
+        const u = document.createElement('span');
+        u.className = 'uyari-yazi';
+        u.textContent = 'köşe bulunamadı';
+        ust.appendChild(u);
+      }
+      const dugmeler = document.createElement('div');
+      dugmeler.className = 'tarama-dugmeler';
+      dugmeler.append(
+        dugme('↑', 'yukari', i, `Sayfa ${i + 1}: yukarı taşı`, i === 0),
+        dugme('↓', 'asagi', i, `Sayfa ${i + 1}: aşağı taşı`, i === taranan.length - 1),
+        dugme('⟳', 'dondur', i, `Sayfa ${i + 1}: sağa döndür`, !t.cikti),
+        dugme('✕', 'cikar', i, `Sayfa ${i + 1}: çıkar`, false));
+      li.append(kucuk, ust, dugmeler);
+      ol.appendChild(li);
+    });
+    const hazir = taranan.filter((t) => t.cikti);
+    const toplam = hazir.reduce((s, t) => s + t.cikti.blob.size, 0);
+    const bekleyen = taranan.length - hazir.length;
+    const asti = toplam > AZAMI;
+    $('#tarama-toplam').textContent = bekleyen ? `${bekleyen} sayfa hazırlanıyor…`
+      : asti ? `Sayfalar toplam ${mbYaz(toplam)} MB; en çok ${AZAMI_MB} MB gönderilebilir. Sayfa çıkarın ya da Siyah-beyaz seçin.`
+        : `${taranan.length} sayfa, toplam ${dosyaBoyutu(toplam)}.`;
+    $('#tarama-toplam').classList.toggle('hata', asti);
+    const kapali = !taranan.length || bekleyen > 0 || asti || taramaGonderiliyor;
+    $('#tarama-ac').disabled = kapali;
+    $('#tarama-indir').disabled = kapali;
+    $('#tara-ekle').disabled = taranan.length >= TARAMA_SINIR || taramaGonderiliyor;
+    $('#tara-kamera-dugme').disabled = $('#tara-ekle').disabled;
+    $('#tarama-vazgec').disabled = taramaGonderiliyor;
+  }
+
+  // Görüntü seçeneği: bütün sayfalara; değişince sayfalar yeniden işlenir.
+  (() => {
+    const kap = $('#tarama-modu');
+    Tarama.MODLAR.forEach((m) => {
+      const l = document.createElement('label');
+      l.className = 'secim';
+      const g = document.createElement('input');
+      g.type = 'radio'; g.name = 'tarama-modu'; g.value = m.ad; g.checked = m.ad === taramaModu;
+      const s = document.createElement('span');
+      s.textContent = m.etiket;
+      l.append(g, s);
+      kap.appendChild(l);
+    });
+  })();
+  $('#tarama-modu').addEventListener('change', async (ev) => {
+    taramaModu = ev.target.value;
+    for (const t of taranan.slice()) await ciktiUret(t);
+  });
+
+  $('#tara-kamera-dugme').hidden = !dokunmatik;
+  $('#tara-ac').addEventListener('click', () => (dokunmatik ? $('#tara-kamera') : $('#tara-dosya')).click());
+  $('#tara-kamera-dugme').addEventListener('click', () => $('#tara-kamera').click());
+  $('#tara-ekle').addEventListener('click', () => $('#tara-dosya').click());
+  // Kamerayla çekilen tek fotoğrafın köşeleri hemen gösterilir; galeriden seçilenler listede düzeltilir.
+  ['#tara-kamera', '#tara-dosya'].forEach((sec) => $(sec).addEventListener('change', () => {
+    const g = $(sec);
+    const secilen = Array.from(g.files || []);
+    g.value = '';
+    fotolariEkle(secilen, sec === '#tara-kamera' && secilen.length === 1);
+  }));
+
+  $('#tarama-listesi').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('[data-is]');
+    if (!b || taramaGonderiliyor) return;
+    const i = Number(b.dataset.i);
+    const t = taranan[i];
+    if (!t) return;
+    if (b.dataset.is === 'kose') { koseDuzelt(t.id); return; }
+    if (b.dataset.is === 'yukari' && i > 0) [taranan[i - 1], taranan[i]] = [taranan[i], taranan[i - 1]];
+    else if (b.dataset.is === 'asagi' && i < taranan.length - 1) [taranan[i], taranan[i + 1]] = [taranan[i + 1], taranan[i]];
+    else if (b.dataset.is === 'cikar') { taranan.splice(i, 1); taramayiBirak(t); }
+    else if (b.dataset.is === 'dondur') { t.donus = (t.donus + 90) % 360; await ciktiUret(t); return; }
+    durum($('#tarama-durum'), '');
+    taramaCiz();
+  });
+  $('#tarama-vazgec').addEventListener('click', () => {
+    taranan.forEach(taramayiBirak);
+    taranan = [];
+    durum($('#tarama-durum'), '');
+    taramaCiz();
+  });
+
+  // ----- Köşe penceresi -----
+  function koseCiz() {
+    const k = acikKose.koseler;
+    $('#kose-dortgen').setAttribute('points', k.map(([x, y]) => `${x},${y}`).join(' '));
+    document.querySelectorAll('.kose-tutamac').forEach((h) => {
+      const [x, y] = k[Number(h.dataset.k)];
+      h.style.left = `${x * 100}%`;
+      h.style.top = `${y * 100}%`;
+    });
+  }
+
+  function koseDuzelt(id) {
+    const t = taranan.find((x) => x.id === id);
+    if (!t) return;
+    acikKose = { id, koseler: t.koseler.map((p) => p.slice()), url: URL.createObjectURL(t.kaynak) };
+    $('#kose-resim').src = acikKose.url;
+    durum($('#kose-hata'), '');
+    koseCiz();
+    if (!$('#kose-pencere').open) $('#kose-pencere').showModal();
+  }
+
+  $('#kose-alan').addEventListener('pointerdown', (ev) => {
+    const h = ev.target.closest('.kose-tutamac');
+    if (!h || !acikKose || ev.button > 0) return;
+    ev.preventDefault();
+    h.focus();
+    const n = Number(h.dataset.k);
+    try { h.setPointerCapture(ev.pointerId); } catch (_) { /* işaretçi artık yok */ }
+    const hareket = (m) => {
+      const r = $('#kose-resim').getBoundingClientRect();
+      acikKose.koseler[n] = [Isaret.kis((m.clientX - r.left) / r.width), Isaret.kis((m.clientY - r.top) / r.height)];
+      durum($('#kose-hata'), '');            // eski uyarı yeni konuma ait değil
+      koseCiz();
+    };
+    const birak = () => {
+      h.removeEventListener('pointermove', hareket);
+      h.removeEventListener('pointerup', birak);
+      h.removeEventListener('pointercancel', birak);
+    };
+    h.addEventListener('pointermove', hareket);
+    h.addEventListener('pointerup', birak);
+    h.addEventListener('pointercancel', birak);
+  });
+  $('#kose-alan').addEventListener('keydown', (ev) => {
+    const h = ev.target.closest('.kose-tutamac');
+    const yon = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[ev.key];
+    if (!h || !yon || !acikKose) return;
+    ev.preventDefault();
+    const adim = ev.shiftKey ? 0.02 : 0.005;
+    const p = acikKose.koseler[Number(h.dataset.k)];
+    acikKose.koseler[Number(h.dataset.k)] = [Isaret.kis(p[0] + yon[0] * adim), Isaret.kis(p[1] + yon[1] * adim)];
+    koseCiz();
+  });
+  $('#kose-tum').addEventListener('click', () => {
+    acikKose.koseler = Tarama.TAM.map((p) => p.slice());
+    koseCiz();
+  });
+  $('#kose-vazgec').addEventListener('click', () => $('#kose-pencere').close());
+  $('#kose-form').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    if (!Tarama.gecerliMi(acikKose.koseler)) {
+      durum($('#kose-hata'), 'Köşeler bir dörtgen oluşturmuyor (çaprazlanmış ya da çok yakın). Kâğıdın köşelerine yerleştirin.', true);
+      return;
+    }
+    const t = taranan.find((x) => x.id === acikKose.id);
+    $('#kose-pencere').close();
+    if (!t) return;
+    t.koseler = acikKose.koseler;
+    t.bulundu = true;                        // kullanıcı onayladı
+    ciktiUret(t);
+  });
+  $('#kose-pencere').addEventListener('close', () => {
+    if (acikKose) URL.revokeObjectURL(acikKose.url);
+    acikKose = null;
+    $('#kose-resim').removeAttribute('src');
+  });
+
+  async function taramaGonder(amac) {
+    const d = $('#tarama-durum');
+    const fd = new FormData();
+    fd.append('amac', amac);
+    taranan.forEach((t, i) => fd.append('sayfa', t.cikti.blob, `s${i + 1}.${t.cikti.blob.type === 'image/png' ? 'png' : 'jpg'}`));
+    taramaGonderiliyor = true;
+    taramaCiz();
+    durum(d, 'PDF hazırlanıyor…');
+    try {
+      const yanit = await istek('/api/tarama', fd);
+      kotaBaslik(yanit.headers.get('X-Kota'));
+      const ad = dosyaAdi(yanit, '-tarama.pdf');
+      const blob = await yanit.blob();
+      if (amac === 'indir') {
+        blobIndir(blob, ad);
+        durum(d, `İndirildi: ${ad}.`);
+        return;
+      }
+      durum(d, '');
+      await dosyaAc(new File([blob], ad, { type: 'application/pdf' }));
+      // Açılamadıysa (hata yükleme kutusunda) sayfalar durur, yeniden denenebilir.
+      if (!$('#calisma').hidden) {
+        taranan.forEach(taramayiBirak);
+        taranan = [];
+      }
+    } catch (e) {
+      uretimHatasi(d, e, 'PDF oluşturulmadı');
+    } finally {
+      taramaGonderiliyor = false;
+      taramaCiz();
+    }
+  }
+  $('#tarama-ac').addEventListener('click', () => taramaGonder('ac'));
+  $('#tarama-indir').addEventListener('click', () => taramaGonder('indir'));
+
   // ---------- Sayfaları çizme ----------
 
   function ciz(j) {

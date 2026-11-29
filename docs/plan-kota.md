@@ -61,6 +61,8 @@ Bilerek açık: "Düzenleyicide aç" birleşen PDF'i tarayıcıya gönderir (dü
 `/api/uret`'e geri yollamak zorunda). Tarayıcının geliştirici araçlarını bilen biri bu
 dosyayı saklayabilir; birleştirme bu yoldan belge hakkına sayılmadan alınmış olur.
 
+Tarama (1.25, `/api/tarama`) aynı kuralla: `_belge_gonder` ortak (`docs/tarama.md`).
+
 ## Bilinen dar pencere
 
 Kota dolu ve aynı yeni belge iki sekmeden aynı anda gönderilirse: biri işareti koyup
