@@ -27,13 +27,16 @@
   let isaretler = new Map();     // i1.. -> {tur: 'vurgu', sayfa, bas, son, renk} | {tur: 'cizgi'|'kalem', sayfa, noktalar, renk, kalinlik}
   let isaretSayac = 0;
   let isaretModu = null;         // null | 'vurgu' | 'cizgi' | 'kalem' (1.23)
+  const ocrSatirlari = new Map(); // o1.. -> {id, sayfa, t, k, taban, boyut, renk, zemin} — tanınan satırlar (1.27)
+  let ocrDegisiklik = new Map();  // o1.. -> {yeni, boyut, renk, font}
+  let acikOcr = null;
   const sayfaBilgi = new Map();  // sayfa no -> {pt:[gen, yuk], yazi:[...]}
   let belgeFontlari = [];        // [{ad, bayrak}] bütün sayfalardan, en çok kullanılan önce
   const paragraflar = new Map();        // P.. -> {id, t, satir, hiza, k, parcalar, sayfa}
   const parcaPar = new Map();           // parça id -> paragraf id
   let paragrafDegisiklik = new Map();   // P.. -> {yeni, hiza}
   const toplamDegisiklik = () => degisiklik.size + eklemeler.size + paragrafDegisiklik.size + resimler.size
-    + isaretler.size;
+    + isaretler.size + ocrDegisiklik.size;
   const parDuzenleniyor = (id) => parcaPar.has(id) && paragrafDegisiklik.has(parcaPar.get(id));
   const HIZA_ADI = { sol: 'sola dayalı', sag: 'sağa dayalı', orta: 'ortalı', iki: 'iki yana yaslı' };
   let son = null;                // {anahtar, blob, ad, uyarilar}
@@ -191,9 +194,11 @@
       yakinlik = 0;
       yakinlikUygula();
       yanPanel(false);
+      ocrDegisiklik = new Map();
       ciz(j);
       kotaGoster(j.kota);
       durum(yukleDurum, '');
+      yaziTanimaBaslat(j);                   // taranmış sayfa varsa (1.27)
     } catch (e) {
       durum(yukleDurum, e.message, true);
     } finally {
@@ -213,6 +218,8 @@
     paragrafDegisiklik = new Map();
     isaretler = new Map();
     isaretModuAyarla(null);
+    ocrDegisiklik = new Map();
+    ocrNesil += 1;                          // süren yazı tanıma bıraksın
     parcalar = new Map();
     indirildi = true;
     girdi.click();
@@ -729,6 +736,8 @@
     parcaPar.clear();
     sayfaBilgi.clear();
     sayfaPikselleri.clear();                  // kapatmanın zemin rengi (1.26)
+    ocrSatirlari.clear();                     // tanınan satırlar (1.27); yenisi yaziTanimaBaslat'ta
+    ocrNesil += 1;
     let duzenlenebilir = 0;
     const fontlar = new Map();
 
@@ -824,6 +833,8 @@
       eklemePenceresi(null, { sayfa: Number(ic.dataset.no), x: kis((e.clientX - r.left) / r.width), y: kis((e.clientY - r.top) / r.height) });
       return;
     }
+    const o = e.target.closest('.parca.ocr');
+    if (o) { ocrPenceresi(o.dataset.ocr); return; }
     const b = e.target.closest('.parca');
     if (!b) return;
     const p = parcalar.get(b.dataset.id);
@@ -949,6 +960,25 @@
       const b = document.querySelector(`.parca[data-id="${CSS.escape(id)}"]`);
       if (b) b.title = p.t;
     });
+
+    ocrDegisiklik.forEach((d, oid) => {
+      const st = ocrSatirlari.get(oid);
+      if (!st) return;
+      const li = ozetSatiri(st, (oz) => {
+        oz.dataset.ocrGit = oid;
+        delete oz.dataset.git;
+        const a = document.createElement('span'); a.className = 'asil-m'; a.textContent = st.t;
+        const ok = document.createElement('span'); ok.className = 'ok'; ok.textContent = '→';
+        const y = document.createElement('span'); y.className = 'yeni-m';
+        y.textContent = d.yeni.trim() === '' ? '(silindi)' : d.yeni;
+        oz.append(a, ok, y);
+      });
+      const k = document.createElement('button');
+      k.type = 'button'; k.className = 'dugme bag'; k.textContent = 'Kaldır'; k.dataset.ocrKaldir = oid;
+      li.appendChild(k);
+      ul.appendChild(li);
+    });
+    ocrCiz();
 
     paragrafDegisiklik.forEach((d, pid) => {
       const pp = paragraflar.get(pid);
@@ -1225,7 +1255,7 @@
   }
 
   function eklemeListesi() {
-    return Array.from(eklemeler.values()).map((e) => ({
+    return Array.from(eklemeler.values()).concat(ocrUretilenler().ekler).map((e) => ({
       sayfa: e.sayfa, x: e.x, y: e.y, metin: e.metin, boyut: e.boyut, renk: e.renk, font: e.font,
     }));
   }
@@ -1532,7 +1562,10 @@
     if (!toplamDegisiklik()) return;
     const veri = DegisiklikListesi.olustur({
       dosyaAdi: dosya.name, parmakIzi: dosyaIzi, sayfaSayisi, uygulamaSurumu: SURUM,
-      parcalar, degisiklik, eklemeler, paragraflar, paragrafDegisiklik, resimler, isaretler,
+      parcalar, degisiklik, paragraflar, paragrafDegisiklik, resimler,
+      // Tanınan satır değişiklikleri (1.27) listede kapatma + eklenen metin olarak durur.
+      eklemeler: new Map([...eklemeler, ...ocrUretilenler().ekler.map((e, i) => [`ocr-e${i}`, e])]),
+      isaretler: new Map([...isaretler, ...ocrUretilenler().kapatlar.map((m, i) => [`ocr-k${i}`, m])]),
       zaman: new Date().toISOString(),
     });
     const blob = new Blob([JSON.stringify(veri, null, 2)], { type: 'application/json' });
@@ -1811,6 +1844,8 @@
   }
 
   function eklemePenceresi(id, konum) {
+    acikOcr = null;
+    $('#ekle-sil').textContent = 'Sil';
     acikEkleme = id;
     yeniKonum = konum || null;
     const e = id ? eklemeler.get(id) : null;
@@ -1843,6 +1878,7 @@
     ev.preventDefault();
     const metin = $('#ekle-metin').value.replace(/\r\n?/g, '\n');
     const boyut = Number(String($('#ekle-boyut').value).replace(',', '.'));
+    if (acikOcr) { ocrKaydet(metin, boyut); return; }     // tanınan satır (1.27); boş = satırı sil
     if (!metin.trim()) { durum($('#ekle-hata'), 'Metin yazın.', true); return; }
     if (!(boyut >= 4 && boyut <= 200)) { durum($('#ekle-hata'), 'Boyut 4 ile 200 pt arasında olmalı.', true); return; }
     const veri = { metin, boyut, renk: $('#ekle-renk').value.toLowerCase(), font: seciliFont() };
@@ -1858,6 +1894,7 @@
   });
   $('#ekle-vazgec').addEventListener('click', () => $('#ekle-pencere').close());
   $('#ekle-sil').addEventListener('click', () => {
+    if (acikOcr) ocrDegisiklik.delete(acikOcr);
     if (acikEkleme) eklemeler.delete(acikEkleme);
     $('#ekle-pencere').close();
     degisti();
@@ -2901,17 +2938,22 @@
 
   // Kapatmanın zemin rengi: sayfa görüntüsünden (sunucunun çizdiği), kutunun hemen çevresi.
   const sayfaPikselleri = new Map();     // sayfa no → {veri, en, boy}; belge değişince ciz() boşaltır
-  function zeminRengiBul(sayfa, bas, son) {
+  function sayfaGoruntusu(sayfa) {
     let s = sayfaPikselleri.get(sayfa);
     if (!s) {
       const img = document.querySelector(`.sayfa-ic[data-no="${sayfa}"] img`);
-      if (!img || !img.naturalWidth) return '#ffffff';
+      if (!img || !img.naturalWidth) return null;
       const c = Object.assign(document.createElement('canvas'), { width: img.naturalWidth, height: img.naturalHeight });
       const ctx = c.getContext('2d');
       ctx.drawImage(img, 0, 0);
       s = { veri: ctx.getImageData(0, 0, c.width, c.height).data, en: c.width, boy: c.height };
       sayfaPikselleri.set(sayfa, s);
     }
+    return s;
+  }
+  function zeminRengiBul(sayfa, bas, son) {
+    const s = sayfaGoruntusu(sayfa);
+    if (!s) return '#ffffff';
     return Isaret.zeminRengi(s.veri, s.en, s.boy, [Math.min(bas[0], son[0]) * s.en, Math.min(bas[1], son[1]) * s.boy,
       Math.max(bas[0], son[0]) * s.en, Math.max(bas[1], son[1]) * s.boy]);
   }
@@ -2932,7 +2974,8 @@
     const y = Isaret.yuvarla;
     return Array.from(isaretler.values()).map((m) => (kutuMu(m.tur)
       ? Object.assign({ tur: m.tur, sayfa: m.sayfa, bas: m.bas.map(y), son: m.son.map(y), renk: m.renk }, m.zemin ? { zemin: true } : {})
-      : { tur: m.tur, sayfa: m.sayfa, noktalar: m.noktalar.map(([a, b]) => [y(a), y(b)]), renk: m.renk, kalinlik: m.kalinlik }));
+      : { tur: m.tur, sayfa: m.sayfa, noktalar: m.noktalar.map(([a, b]) => [y(a), y(b)]), renk: m.renk, kalinlik: m.kalinlik }))
+      .concat(ocrUretilenler().kapatlar.map((m) => Object.assign({}, m, { bas: m.bas.map(y), son: m.son.map(y) })));
   }
 
   // Renk ve kalınlık seçenekleri isaret.js'deki listelerden (kip çubuğu ve ayar penceresi aynı yoldan).
@@ -3392,6 +3435,224 @@
     acikIsaret = null;
     seciliIsaret = null;
     isaretleriCiz();
+  });
+
+  // ---------- Yazı tanıma (1.27) ----------
+  // Kullanıcı kararları (30.11.2026, docs/yazi-tanima.md): düzenlenebilir yazısı olmayan sayfa açılınca
+  // yazı kendiliğinden tanınır (tarayıcıda, tesseract.js; dosyalar bizim sunucudan, public/static/ocr/);
+  // PDF'e metin katmanı eklenmez; Kullanım'da "yazı tanındı" sayfa sayısıyla. Tanınan satıra tıklayınca
+  // değiştirilir: eskisi zemin rengiyle kapatılır (1.26 kapatma), yenisi aynı yere, aynı enle yazılır.
+  // Ölçüm: sunucunun çizdiği 110 dpi sayfa, beyazlatılıp 2 kat büyütülünce Türkçe yazı %0,8 hatayla.
+  const OCR_YOLU = new URL('ocr/', document.querySelector('script[src*="yazi.js"]').src).href;
+  const OCR_BUYUTME = 2;
+  let ocrNesil = 0;                          // yeni belge açılınca süren tanıma bırakılır
+  let ocrSayac = 0;
+  let tesseractYukleniyor = null;
+
+  function tesseractYukle() {
+    if (window.Tesseract) return Promise.resolve();
+    if (!tesseractYukleniyor) {
+      tesseractYukleniyor = new Promise((coz, red) => {
+        const s = document.createElement('script');
+        s.src = `${OCR_YOLU}tesseract.min.js`;
+        s.onload = coz;
+        s.onerror = () => { tesseractYukleniyor = null; red(new Error('Yazı tanıma yüklenemedi.')); };
+        document.head.appendChild(s);
+      });
+    }
+    return tesseractYukleniyor;
+  }
+
+  function ocrDurum(metin, hata = false) {
+    const uy = $('#uyarilar');
+    uy.hidden = !metin;
+    uy.className = hata ? 'uyari hata' : 'uyari';
+    uy.textContent = metin || '';
+  }
+
+  const resmiBekle = (img) => (img.complete && img.naturalWidth ? Promise.resolve()
+    : new Promise((coz) => { img.addEventListener('load', coz, { once: true }); img.addEventListener('error', coz, { once: true }); }));
+
+  // Yazı tipinin 1 pt'deki eni (tarayıcının yazı tipiyle; Arial / Times New Roman, PDF'teki Helvetica /
+  // Times ile aynı ölçülerde).
+  const olcumTuvali = document.createElement('canvas').getContext('2d');
+  function birimEn(metin, font) {
+    const f = cssFont(font);
+    olcumTuvali.font = `${f.egik ? 'italic ' : ''}${f.kalin ? 'bold ' : ''}100px ${f.aile}`;
+    return olcumTuvali.measureText(metin).width / 100;
+  }
+  const OCR_FONT = { tur: 'standart', ad: 'helv', bayrak: 0 };
+
+  async function yaziTanimaBaslat(j) {
+    const sayfalar = j.sayfalar.filter((s) => !s.parcalar.some((p) => p.duzenlenebilir)).map((s) => s.no);
+    if (!sayfalar.length) return;
+    const nesil = ocrNesil;
+    const gecerli = () => nesil === ocrNesil;
+    ocrDurum(`Taranmış ${sayfalar.length > 1 ? 'sayfalardaki' : 'sayfadaki'} yazı tanınıyor… (ilk seferde yazı tanıma dosyaları iner)`);
+    let isci = null;
+    let satirSayisi = 0;
+    try {
+      await tesseractYukle();
+      isci = await Tesseract.createWorker('tur', 1, {
+        workerPath: `${OCR_YOLU}worker.min.js`, corePath: OCR_YOLU, langPath: OCR_YOLU.replace(/\/$/, ''), gzip: true,
+      });
+      for (let i = 0; i < sayfalar.length; i++) {
+        if (!gecerli()) return;
+        ocrDurum(sayfalar.length > 1 ? `Taranmış sayfalardaki yazı tanınıyor… ${i + 1} / ${sayfalar.length} sayfa`
+          : 'Taranmış sayfadaki yazı tanınıyor…');
+        satirSayisi += await sayfaTani(isci, sayfalar[i], gecerli);
+      }
+      if (!gecerli()) return;
+      olayBildir('yazi_tanindi', { sayfa: sayfalar.length });
+      ocrDurum(satirSayisi
+        ? `Taranmış ${sayfalar.length} sayfada ${satirSayisi} satır tanındı. Değiştirmek istediğiniz satıra tıklayın: eski yazı zemin rengiyle kapatılır, yenisi aynı yere yazılır (asıl yazı tipi korunamaz).`
+        : 'Taranmış sayfada tanınacak yazı bulunamadı. "Kapat" ve "Metin ekle" ile düzeltebilirsiniz.');
+    } catch (e) {
+      if (gecerli()) ocrDurum(`Yazı tanınamadı (${e && e.message ? e.message : 'bilinmeyen hata'}). "Kapat" ve "Metin ekle" ile düzeltebilirsiniz.`, true);
+    } finally {
+      if (isci) isci.terminate();
+    }
+  }
+
+  // Bir sayfanın görüntüsü: beyazlatılıp (Belge; ışık dengesizliği tanımayı bozuyordu) büyütülür, tanınır,
+  // satırlar tıklanabilir olur. → tanınan satır sayısı
+  async function sayfaTani(isci, no, gecerli) {
+    const ic = document.querySelector(`.sayfa-ic[data-no="${no}"]`);
+    const img = ic && ic.querySelector('img');
+    if (!img) return 0;
+    await resmiBekle(img);
+    const en = img.naturalWidth * OCR_BUYUTME;
+    const boy = img.naturalHeight * OCR_BUYUTME;
+    const c = Object.assign(document.createElement('canvas'), { width: en, height: boy });
+    const ctx = c.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, en, boy);
+    const v = ctx.getImageData(0, 0, en, boy);
+    Tarama.belge(v.data, en, boy);
+    ctx.putImageData(v, 0, 0);
+    const { data } = await isci.recognize(c, {}, { blocks: true });
+    if (!gecerli()) return 0;
+    const g = sayfaGoruntusu(no);
+    const { w: wPt, h: hPt } = sayfaOlcusu(no);
+    const satirlar = Yazi.satirlar(data.blocks, en, boy);
+    for (const s of satirlar) {
+      ocrSayac += 1;
+      const id = `o${ocrSayac}`;
+      const kutuPx = g ? [s.k[0] * g.en, s.k[1] * g.boy, s.k[2] * g.en, s.k[3] * g.boy] : null;
+      const st = {
+        id, sayfa: no, t: s.t, k: s.k, taban: s.taban,
+        boyut: Yazi.boyutTahmini((s.k[2] - s.k[0]) * wPt, birimEn(s.t, OCR_FONT), (s.k[3] - s.k[1]) * hPt),
+        renk: g ? Yazi.metinRengi(g.veri, g.en, g.boy, kutuPx) : '#000000',
+        zemin: g ? Isaret.zeminRengi(g.veri, g.en, g.boy, kutuPx) : '#ffffff',
+      };
+      ocrSatirlari.set(id, st);
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'parca ocr';
+      b.dataset.ocr = id;
+      b.style.left = `${s.k[0] * 100}%`;
+      b.style.top = `${s.k[1] * 100}%`;
+      b.style.width = `${(s.k[2] - s.k[0]) * 100}%`;
+      b.style.height = `${(s.k[3] - s.k[1]) * 100}%`;
+      b.title = `${s.t}\n(taranmış yazı: tıklayınca değiştirilir)`;
+      ic.appendChild(b);
+    }
+    listeGuncelle();
+    return satirlar.length;
+  }
+
+  function ocrPenceresi(id) {
+    const st = ocrSatirlari.get(id);
+    if (!st) return;
+    const d = ocrDegisiklik.get(id);
+    acikEkleme = null;
+    yeniKonum = null;
+    acikOcr = id;
+    fontSecenekleriniDoldur(fontAnahtari(d ? d.font : OCR_FONT));
+    $('#ekle-metin').value = d ? d.yeni : st.t;
+    $('#ekle-boyut').value = String(d ? d.boyut : st.boyut);
+    $('#ekle-renk').value = d ? d.renk : st.renk;
+    $('#ekle-baslik').textContent = 'Taranmış satırı değiştir';
+    $('#ekle-sil').hidden = !d;
+    $('#ekle-sil').textContent = 'Değişikliği kaldır';
+    $('#ekle-bilgi').textContent = `Sayfa ${st.sayfa}. Tanınan: “${st.t}”. Eski satır zemin rengiyle kapatılır, yazdığınız `
+      + 'aynı yere yazılır; asıl yazı tipi korunamaz. Tanınan metni denetleyin; boş bırakırsanız satır silinir.';
+    durum($('#ekle-hata'), '');
+    $('#ekle-pencere').showModal();
+    $('#ekle-metin').focus();
+  }
+
+  function ocrKaydet(metin, boyut) {
+    const st = ocrSatirlari.get(acikOcr);
+    if (!st) { $('#ekle-pencere').close(); return; }
+    if (!(boyut >= 4 && boyut <= 200)) { durum($('#ekle-hata'), 'Boyut 4 ile 200 pt arasında olmalı.', true); return; }
+    const yeni = metin.replace(/\s+/g, ' ').trim();
+    if (yeni === st.t) {
+      ocrDegisiklik.delete(acikOcr);                   // değişmedi
+    } else {
+      if (!ocrDegisiklik.has(acikOcr)
+          && (eklemeler.size + ocrDegisiklik.size >= 200 || isaretler.size + ocrDegisiklik.size >= AZAMI_ISARET)) {
+        durum($('#ekle-hata'), 'Bir belgede bu kadar çok değişiklik yapılamaz; birkaçını kaldırın.', true);
+        return;
+      }
+      ocrDegisiklik.set(acikOcr, { yeni, boyut, renk: $('#ekle-renk').value.toLowerCase(), font: seciliFont() });
+    }
+    $('#ekle-pencere').close();
+    degisti();
+  }
+
+  // Sunucuya giden hâli: her değişiklik bir kapatma (zemin rengi) + boş değilse aynı yere eklenen metin.
+  function ocrUretilenler() {
+    const ekler = [];
+    const kapatlar = [];
+    ocrDegisiklik.forEach((d, id) => {
+      const st = ocrSatirlari.get(id);
+      if (!st) return;
+      const { w, h } = sayfaOlcusu(st.sayfa);
+      const k = Yazi.kapatmaKutusu(st.k, w / h);
+      kapatlar.push({ tur: 'kapat', sayfa: st.sayfa, bas: [k[0], k[1]], son: [k[2], k[3]], renk: st.zemin });
+      if (d.yeni) ekler.push({ sayfa: st.sayfa, x: st.k[0], y: st.taban, metin: d.yeni, boyut: d.boyut, renk: d.renk, font: d.font });
+    });
+    return { ekler, kapatlar };
+  }
+
+  // Ekranda önizleme: eski satır zemin rengiyle örtülür, yeni yazı tarayıcının yazı tipiyle (yaklaşık).
+  function ocrCiz() {
+    document.querySelectorAll('.ocr-ortu, .ocr-yazi').forEach((el) => el.remove());
+    document.querySelectorAll('.parca.ocr').forEach((b) => b.classList.toggle('degisti', ocrDegisiklik.has(b.dataset.ocr)));
+    ocrDegisiklik.forEach((d, id) => {
+      const st = ocrSatirlari.get(id);
+      const ic = st && document.querySelector(`.sayfa-ic[data-no="${st.sayfa}"]`);
+      if (!ic) return;
+      const { w, h } = sayfaOlcusu(st.sayfa);
+      const k = Yazi.kapatmaKutusu(st.k, w / h);
+      const ortu = document.createElement('div');
+      ortu.className = 'ocr-ortu';
+      Object.assign(ortu.style, { left: `${k[0] * 100}%`, top: `${k[1] * 100}%`, width: `${(k[2] - k[0]) * 100}%`,
+        height: `${(k[3] - k[1]) * 100}%`, background: st.zemin });
+      ic.appendChild(ortu);
+      if (!d.yeni) return;
+      const f = cssFont(d.font);
+      const y = document.createElement('div');
+      y.className = 'ocr-yazi';
+      y.textContent = d.yeni;
+      Object.assign(y.style, { left: `${st.k[0] * 100}%`, top: `${st.taban * 100}%`, fontSize: `calc(var(--olcek, 1) * ${d.boyut}px)`,
+        fontFamily: f.aile, fontWeight: f.kalin ? '700' : '400', fontStyle: f.egik ? 'italic' : 'normal', color: d.renk });
+      ic.appendChild(y);
+    });
+  }
+
+  $('#degisiklikler').addEventListener('click', (ev) => {
+    const k = ev.target.closest('[data-ocr-kaldir]');
+    if (k) { ocrDegisiklik.delete(k.dataset.ocrKaldir); degisti(); return; }
+    const g = ev.target.closest('[data-ocr-git]');
+    if (!g) return;
+    const b = document.querySelector(`.parca.ocr[data-ocr="${CSS.escape(g.dataset.ocrGit)}"]`);
+    if (b) {
+      b.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      b.classList.remove('parla'); void b.offsetWidth; b.classList.add('parla');
+    }
+    if (dokunmatik || ev.detail >= 2) { yanPanel(false); ocrPenceresi(g.dataset.ocrGit); }
   });
 
   // Çevirme sürerken de sorulur: sunucu işi bitirirse hak sayılır ama dosya inmez.

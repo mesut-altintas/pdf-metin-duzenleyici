@@ -33,10 +33,11 @@ TURLER = {
     'toplu_degistirildi': 'Toplu değiştirdi',
     'birlestirildi': 'PDF birleştirdi',
     'tarandi': 'Kamerayla taradı',
+    'yazi_tanindi': 'Yazı tanıdı',
 }
 # Tarayıcının bildirdiği olaylar (indirme, paylaşma, liste sunucuya uğramaz).
 ISTEMCI_TURLERI = ('indirildi', 'paylasildi', 'buyuk_dosya', 'liste_kaydedildi', 'liste_yuklendi',
-                   'toplu_degistirildi')
+                   'toplu_degistirildi', 'yazi_tanindi')
 HATALAR = {
     'boyut': 'dosya çok büyük',
     'yanit': 'sonuç çok büyük',
@@ -121,6 +122,7 @@ def ozet(gun):
           count(*) FILTER (WHERE tur IN ('word', 'excel') AND basarili) AS cevrilen,
           count(*) FILTER (WHERE tur = 'birlestirildi' AND basarili) AS birlestirilen,
           count(*) FILTER (WHERE tur = 'tarandi' AND basarili) AS taranan,
+          coalesce(sum(sayfa) FILTER (WHERE tur = 'yazi_tanindi'), 0) AS taninan,
           count(*) FILTER (WHERE tur IN ('indirildi', 'paylasildi')) AS indirilen,
           count(*) FILTER (WHERE NOT basarili OR tur = 'buyuk_dosya') AS sorun,
           max(zaman) AS son
@@ -131,7 +133,7 @@ def ozet(gun):
 
 def toplam(satirlar):
     alanlar = ('giris', 'acilan', 'sayfa', 'uretilen', 'degisen', 'eklenen', 'imza', 'vurgu', 'cizgi', 'kapat', 'cevrilen',
-               'birlestirilen', 'taranan', 'indirilen', 'sorun')
+               'birlestirilen', 'taranan', 'taninan', 'indirilen', 'sorun')
     return {a: sum(int(r[a] or 0) for r in satirlar) for a in alanlar}
 
 

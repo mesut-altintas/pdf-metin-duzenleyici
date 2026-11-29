@@ -24,6 +24,7 @@
     <li>Bir alanı kapatma: altındaki yazı ve görüntü gerçekten silinir, üstüne yeni yazı yazılabilir</li>
     <li>Birden çok PDF'i istediğiniz sırayla tek belgede birleştirme</li>
     <li>Kâğıt belgeyi telefon kamerasıyla tarama: köşeler bulunur, eğiklik düzelir, kâğıt beyazlar</li>
+    <li>Taranmış sayfadaki yazıyı tanıyıp satır satır değiştirme (yazı tarayıcınızda tanınır)</li>
     <li>Uzayan metni paragraf olarak yeniden dizme</li>
     <li>Belgeyi düzenlenebilir Word dosyasına, tablolarını Excel'e çevirme</li>
     <li>Değişiklik listesini kaydedip aynı şablona yeniden uygulama</li>
@@ -36,7 +37,8 @@
     <a href="{{ kaynak_adresi }}" rel="noopener">{{ kaynak_adresi }}</a>.</p>
   <p>PDF işleme için Artifex Software'in PyMuPDF kütüphanesi ({{ lisans }}) kullanılır. Word ve
     Excel'e çevirmede pdf2docx (MIT), python-docx (MIT), openpyxl (MIT), OpenCV (Apache-2.0) ve
-    NumPy (BSD) kullanılır.</p>
+    NumPy (BSD) kullanılır. Taranmış sayfadaki yazı tarayıcıda tesseract.js (Apache-2.0) ve Tesseract'ın
+    Türkçe modeliyle tanınır.</p>
 
   <p class="kucuk-not">Sürüm {{ surum }} · {{ telif }} ·
     <a href="{{ url_for('kayit.kosullar') }}">Kullanım koşulları</a> ·

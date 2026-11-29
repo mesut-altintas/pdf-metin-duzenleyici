@@ -414,12 +414,13 @@ def _toplam(*listeler):
 @pdf_bp.route('/api/olay', methods=['POST'])
 @login_required
 def olay():
-    """Tarayıcıdaki olaylar: indirme, paylaşma, sınırı aşan dosyanın reddi."""
+    """Tarayıcıdaki olaylar: indirme, paylaşma, sınırı aşan dosyanın reddi, yazı tanıma (1.27; yalnız
+    tanınan sayfa sayısı, yazının kendisi gelmez)."""
     v = request.get_json(silent=True) or {}
     tur = v.get('tur')
     if tur not in kullanim.ISTEMCI_TURLERI:
         return _hata('Geçersiz olay.')
     buyuk = tur == 'buyuk_dosya'
     kullanim.kaydet(g.kullanici_nesnesi.ad, tur, basarili=not buyuk, hata='boyut' if buyuk else None,
-                    duzeltme=v.get('duzeltme'), boyut=v.get('boyut'))
+                    duzeltme=v.get('duzeltme'), boyut=v.get('boyut'), sayfa=v.get('sayfa'))
     return '', 204

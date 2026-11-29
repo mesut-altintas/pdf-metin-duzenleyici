@@ -75,7 +75,9 @@ kaynak kodunu sunmasını ister. Her sayfanın alt bilgisindeki "Hakkında" sayf
 
 Kullanılan PDF kütüphanesi PyMuPDF (Artifex Software) de AGPL-3.0 lisanslıdır. Word ve
 Excel'e çevirmede pdf2docx (MIT), python-docx (MIT), openpyxl (MIT), OpenCV (Apache-2.0)
-ve NumPy (BSD) kullanılır.
+ve NumPy (BSD) kullanılır. Taranmış sayfadaki yazı tarayıcıda tesseract.js (Apache-2.0) ve
+Tesseract'ın Türkçe modeliyle tanınır; dosyaları değiştirilmeden `public/static/ocr/` altında,
+lisanslarıyla birlikte durur (`public/static/ocr/README.md`).
 
 ## Sürümler
 

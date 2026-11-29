@@ -707,3 +707,12 @@ a.dugme { display: inline-block; text-decoration: none; }
 .kapat-ek.secili { outline: 2px solid var(--vurgu); outline-offset: 1px; }
 .kapat-ek.isaret-onizleme { box-shadow: 0 0 0 1px var(--vurgu); outline: 1px dashed var(--vurgu); }
 .renk-zemin { background: linear-gradient(135deg, #f4ecd6 0 50%, #ffffff 50% 100%); }
+
+/* ---------- Yazı tanıma (1.27) ---------- */
+/* Tanınan satır tıklanabilir (önizlemenin üstünde); değiştirilince eskisi örtülür, yenisi yazılır. */
+.parca.ocr { z-index: 2; }
+.ocr-ortu { position: absolute; pointer-events: none; z-index: 1; }
+.ocr-yazi {
+  position: absolute; white-space: pre; line-height: 1.2; pointer-events: none; z-index: 1;
+  transform: translateY(-0.95em);
+}
