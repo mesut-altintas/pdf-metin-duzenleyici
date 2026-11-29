@@ -82,6 +82,21 @@
       <input type="file" id="resim-dosya" accept="image/png,image/jpeg" hidden>
       <button type="button" class="dugme ikincil kucuk" id="imza-ekle" aria-pressed="false">＋ İmza ekle</button>
       <span class="kucuk-not ekle-ipucu" id="resim-ipucu" hidden>Resmin konacağı yere tıklayın.</span>
+      <button type="button" class="dugme ikincil kucuk" id="vurgu-modu" aria-pressed="false" aria-controls="isaret-cubuk">Vurgula</button>
+      <button type="button" class="dugme ikincil kucuk" id="cizim-modu" aria-pressed="false" aria-controls="isaret-cubuk">Çiz</button>
+      <!-- 1.23: vurgu ve çizim kipinin ayarları; renk ve kalınlık seçenekleri isaret.js'den doldurulur. -->
+      <div class="isaret-cubuk" id="isaret-cubuk" role="group" aria-label="Vurgu ve çizim ayarları" hidden>
+        <div class="arac-secim" id="cizim-araci" role="radiogroup" aria-label="Çizim aracı">
+          <label class="secim"><input type="radio" name="cizim-araci" value="cizgi" checked><span>Düz çizgi</span></label>
+          <label class="secim"><input type="radio" name="cizim-araci" value="kalem"><span>Kalem</span></label>
+        </div>
+        <div class="renkler" id="isaret-renkler" role="radiogroup" aria-label="Renk"></div>
+        <div class="kalinliklar" id="isaret-kalinlik" role="radiogroup" aria-label="Kalınlık"></div>
+        <span class="bosluk"></span>
+        <button type="button" class="dugme ikincil kucuk" id="isaret-geri" disabled>Geri al</button>
+        <button type="button" class="dugme birincil kucuk" id="isaret-bitti">Bitti</button>
+        <p class="kucuk-not isaret-ipucu" id="isaret-ipucu"></p>
+      </div>
     </div>
     <div class="sayfalar" id="sayfalar"></div>
   </div>
@@ -126,6 +141,8 @@
         <ul id="eklemeler" class="liste"></ul>
         <h3 class="kucuk-baslik" id="resim-baslik" hidden>Eklenen resimler</h3>
         <ul id="resim-listesi" class="liste"></ul>
+        <h3 class="kucuk-baslik" id="isaret-baslik" hidden>Çizgi ve vurgular</h3>
+        <ul id="isaret-listesi" class="liste"></ul>
         <div class="liste-dugmeleri">
           <button type="button" class="dugme ikincil kucuk" id="liste-kaydet" disabled
                   title="Değişiklikleri küçük bir dosya olarak indirir; aynı şablona yeniden yüklenebilir">Listeyi kaydet</button>
@@ -357,6 +374,27 @@
   </form>
 </dialog>
 
+<!-- 1.23: eklenen vurgu, düz çizgi ya da kalem izinin ayarları; değişiklik hemen uygulanır. -->
+<dialog id="isaret-pencere" class="pencere">
+  <form id="isaret-form">
+    <h2 id="isaret-pencere-baslik">Vurgu</h2>
+    <p class="kucuk-not" id="isaret-pencere-bilgi"></p>
+    <div class="alan">
+      <span class="etiket">Renk</span>
+      <div class="renkler" id="isaret-p-renkler" role="radiogroup" aria-label="Renk"></div>
+    </div>
+    <div class="alan" id="isaret-p-kalinlik-alan">
+      <span class="etiket">Kalınlık</span>
+      <div class="kalinliklar" id="isaret-p-kalinlik" role="radiogroup" aria-label="Kalınlık"></div>
+    </div>
+    <div class="pencere-eylem">
+      <button type="button" class="dugme ikincil" id="isaret-kaldir">Kaldır</button>
+      <span class="bosluk"></span>
+      <button type="submit" class="dugme birincil">Tamam</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="onizleme" class="pencere genis">
   <div class="onizleme-ust">
     <h2>Önizleme</h2>
@@ -373,5 +411,6 @@
 <script src="{{ url_for('static', filename='bul.js') }}"></script>
 <script src="{{ url_for('static', filename='resim.js') }}"></script>
 <script src="{{ url_for('static', filename='imza.js') }}"></script>
+<script src="{{ url_for('static', filename='isaret.js') }}"></script>
 <script src="{{ url_for('static', filename='editor.js') }}"></script>
 {% endblock %}

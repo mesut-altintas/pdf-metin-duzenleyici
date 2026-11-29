@@ -34,6 +34,10 @@ AZAMI_DUZELTME = 500
 AZAMI_EKLEME = 200
 AZAMI_RESIM = 20               # farklı resim (içerikten)
 AZAMI_YERLESIM = 200           # sayfalara konan resim, başka sayfaya kopyalar dahil (1.22)
+AZAMI_ISARET = 300             # vurgu + düz çizgi + kalem izi (1.23)
+AZAMI_NOKTA = 2000             # bir kalem izinde (tarayıcı sadeleştirip gönderir)
+AZAMI_TOPLAM_NOKTA = 20000
+ISARET_KALINLIK = (0.5, 12.0)  # pt
 AZAMI_RESIM_BAYT = 3_000_000
 AZAMI_RESIM_PIKSEL = 4096       # en uzun kenar; tarayıcı 1600'e küçültüyor
 AZAMI_PARAGRAF = 100
@@ -202,7 +206,7 @@ def analiz(veri, yalniz_resim=False, resim_butcesi=4_000_000):
                 r = p.kutu * rotm
                 k = [(r.x0 - pr.x0) / pr.width, (r.y0 - pr.y0) / pr.height,
                      (r.x1 - pr.x0) / pr.width, (r.y1 - pr.y0) / pr.height]
-                parcalar.append({
+                kayit_p = {
                     'id': p.id,
                     't': p.metin,
                     'k': [round(min(max(v, 0.0), 1.0), 5) for v in k],
@@ -211,7 +215,10 @@ def analiz(veri, yalniz_resim=False, resim_butcesi=4_000_000):
                     'duzenlenebilir': p.neden is None,
                     'neden': p.neden,
                     'hiza': hizalar.get(p.id, 'sol'),
-                })
+                }
+                if not _ekranda_yatay(p, rotm):
+                    kayit_p['dikey'] = True        # vurgu yalnız ekranda yatay satıra oturur (1.23)
+                parcalar.append(kayit_p)
             kayit['parcalar'] = parcalar
             kayit['pt'] = [round(pr.width, 2), round(pr.height, 2)]
             kayit['yazi'] = _yazi_istatistigi(liste)
@@ -1209,16 +1216,19 @@ def _sayfaya_uygula(belge, pno, parcalar, planlar, uyarilar, paragraf_planlari=(
                             'okunamıyor; önizlemede denetleyin.')
 
 
-def uygula(veri, duzeltmeler, eklemeler=None, paragraflar=None, resimler=None):
+def uygula(veri, duzeltmeler, eklemeler=None, paragraflar=None, resimler=None, isaretler=None):
     pars = _dogrula_paragraf(paragraflar)
     ekler = _dogrula_ekleme(eklemeler)
     res = _dogrula_resim(resimler)
-    liste = _dogrula(duzeltmeler, bos_olabilir=bool(ekler or pars or res))
+    isr = _dogrula_isaret(isaretler)
+    liste = _dogrula(duzeltmeler, bos_olabilir=bool(ekler or pars or res or isr))
     doc = _ac(veri)
     # Sahip şifreli dosya şifresiz açılınca is_encrypted False dönüyor (ölçüldü);
     # izin bitleri yine doğru. Şifresiz dosyada bütün bitler açık (-1).
     if not (doc.permissions & fitz.PDF_PERM_MODIFY):
         raise PdfHatasi('Bu PDF\'in sahibi değiştirilmesine izin vermiyor.', kod='izin')
+    if any(m['tur'] == 'vurgu' for m in isr) and not (doc.permissions & fitz.PDF_PERM_ANNOTATE):
+        raise PdfHatasi('Bu PDF\'in sahibi vurgu (not) eklenmesine izin vermiyor.', kod='izin')
     sayfa_sayisi = doc.page_count
     belge = _Belge(doc)
     uyarilar = []
@@ -1289,6 +1299,21 @@ def uygula(veri, duzeltmeler, eklemeler=None, paragraflar=None, resimler=None):
         res_sayfalara.setdefault(r['sayfa'] - 1, []).append(r)
     for pno in sorted(res_sayfalara):
         _sayfaya_resim_koy(doc, pno, res_sayfalara[pno], uyarilar)
+
+    # Çizgi ve kalem resimlerin üstüne (bir şeyi çizip işaretlemek için); vurgu açıklama olduğu
+    # için zaten her şeyin üstünde görünür, metni ve çizimi değiştirmez (1.23).
+    cizgi_sayfalara = {}
+    vurgu_sayfalara = {}
+    for m in isr:
+        if m['sayfa'] > sayfa_sayisi:
+            raise PdfHatasi('Eklenecek çizgi ya da vurgu bu dosyada olmayan bir sayfada. PDF\'i yeniden açın.',
+                            kod='eslesmedi')
+        hedef = vurgu_sayfalara if m['tur'] == 'vurgu' else cizgi_sayfalara
+        hedef.setdefault(m['sayfa'] - 1, []).append(m)
+    for pno in sorted(cizgi_sayfalara):
+        _sayfaya_cizgi_ciz(doc, pno, cizgi_sayfalara[pno])
+    for pno in sorted(vurgu_sayfalara):
+        _sayfaya_vurgu_koy(doc, pno, vurgu_sayfalara[pno], uyarilar)
 
     if doc.page_count != sayfa_sayisi:
         raise PdfHatasi('Beklenmeyen bir hata oldu (sayfa sayısı değişti); PDF oluşturulmadı.')
@@ -1528,6 +1553,204 @@ def _sayfaya_resim_koy(doc, pno, resimler, uyarilar):
         if not _var_mi(dizin, h):
             raise PdfHatasi(f'Sayfa {no}: “{_kisalt(p.metin)}” metni resim eklemeden etkilendi. '
                             'Diğer metinlere dokunmamak için PDF oluşturulmadı.', kod='denetim')
+
+
+# ---------------------------------------------------------------- çizgi, kalem, vurgu (1.23)
+# Kullanıcı kararları (29.11.2026, docs/isaret.md): vurgu PDF vurgu açıklaması (yazı siyah
+# kalır — Multiply, ölçüldü; yazdırılır; Word'e renkli zemin olarak geçer), düz çizgi ve kalem izi
+# sayfaya kalıcı çizilir. Konumlar sayfa görüntüsünde oran; döndürülmüş sayfada içerik
+# düzlemine derotation_matrix ile (resimle aynı yol). Vurgunun satıra oturma kuralı
+# public/static/isaret.js'deki ile aynı; orada parça kutusundan tahmin, burada harf kutusu.
+
+_SATIR_ORTUSU = 0.4
+_SIRA_ORTUSU = 0.5
+_ALAN_EN_AZ = (0.01, 0.005)
+
+
+def _nokta_mi(v):
+    return (isinstance(v, (list, tuple)) and len(v) == 2
+            and all(_sayi_mi(x) and 0 <= x <= 1 for x in v))
+
+
+def _dogrula_isaret(isaretler):
+    """[{tur: 'vurgu', sayfa, bas: [x, y], son: [x, y], renk}] ya da
+    [{tur: 'cizgi' | 'kalem', sayfa, noktalar: [[x, y], ...], renk, kalinlik (pt)}] — düz çizgi
+    iki nokta, kalem izi iki ya da daha çok. Vurgunun iki noktası sürüklemenin başı ve sonu."""
+    if isaretler is None:
+        return []
+    hata = PdfHatasi('Çizgi ve vurgu listesi okunamadı.', kod='liste')
+    if not isinstance(isaretler, list):
+        raise hata
+    if len(isaretler) > AZAMI_ISARET:
+        raise PdfHatasi(f'Bir belgeye en fazla {AZAMI_ISARET} çizgi ve vurgu konabilir.', kod='liste')
+    toplam = 0
+    sonuc = []
+    for m in isaretler:
+        if not isinstance(m, dict):
+            raise hata
+        tur, sayfa, renk = m.get('tur'), m.get('sayfa'), m.get('renk')
+        if not isinstance(sayfa, int) or isinstance(sayfa, bool) or sayfa < 1:
+            raise hata
+        if not isinstance(renk, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', renk):
+            raise hata
+        r = {'tur': tur, 'sayfa': sayfa, 'renk': int(renk[1:], 16)}
+        if tur == 'vurgu':
+            if not (_nokta_mi(m.get('bas')) and _nokta_mi(m.get('son'))):
+                raise hata
+            r['bas'] = (float(m['bas'][0]), float(m['bas'][1]))
+            r['son'] = (float(m['son'][0]), float(m['son'][1]))
+        elif tur in ('cizgi', 'kalem'):
+            noktalar, kalinlik = m.get('noktalar'), m.get('kalinlik')
+            if not isinstance(noktalar, list) or not all(_nokta_mi(v) for v in noktalar):
+                raise hata
+            if len(noktalar) < 2 or (tur == 'cizgi' and len(noktalar) != 2):
+                raise hata
+            if len(noktalar) > AZAMI_NOKTA:
+                raise PdfHatasi('Bir kalem izi çok uzun; daha kısa çizgilerle çizin.', kod='liste')
+            toplam += len(noktalar)
+            if toplam > AZAMI_TOPLAM_NOKTA:
+                raise PdfHatasi('Çizimler çok fazla nokta içeriyor; bir kısmını kaldırın.', kod='liste')
+            if not (_sayi_mi(kalinlik) and ISARET_KALINLIK[0] <= kalinlik <= ISARET_KALINLIK[1]):
+                raise hata
+            r['noktalar'] = [(float(x), float(y)) for x, y in noktalar]
+            r['kalinlik'] = float(kalinlik)
+        else:
+            raise hata
+        sonuc.append(r)
+    return sonuc
+
+
+def _ekranda_yatay(p, rotm):
+    v = fitz.Point(p.yon) * rotm - fitz.Point(0, 0) * rotm
+    return abs(v.x - 1) < 1e-3 and abs(v.y) < 1e-3
+
+
+def _vurgu_satirlari(page, pno):
+    """Ekranda yatay satırlar, sayfa görüntüsünde oran: [{'k': (x0, y0, x1, y1), 'harfler': [(x0, x1)]}].
+    Boşluk ve sentetik harf girmez; görünmez metin (taranmış belgenin metin katmanı) girer."""
+    rotm = page.rotation_matrix
+    pr = page.rect
+    satirlar = {}
+    for p in _parcalar(page, pno):
+        if not _ekranda_yatay(p, rotm):
+            continue
+        s = satirlar.setdefault(p.id.rsplit('-', 1)[0], {'k': None, 'harfler': []})
+        for h in p.harfler:
+            if h.sentetik or h.c.isspace():
+                continue
+            r = h.k * rotm
+            k = ((r.x0 - pr.x0) / pr.width, (r.y0 - pr.y0) / pr.height,
+                 (r.x1 - pr.x0) / pr.width, (r.y1 - pr.y0) / pr.height)
+            s['harfler'].append((k[0], k[2]))
+            s['k'] = k if s['k'] is None else (min(s['k'][0], k[0]), min(s['k'][1], k[1]),
+                                               max(s['k'][2], k[2]), max(s['k'][3], k[3]))
+    return [s for s in satirlar.values() if s['k']]
+
+
+def _vurgu_araliklari(bas, son, satirlar):
+    """[(satır, a, b)] — isaret.js `vurguAraliklari` ile aynı kural."""
+    ust, alt = (bas, son) if (bas[1], bas[0]) <= (son[1], son[0]) else (son, bas)
+    x0, x1 = min(bas[0], son[0]), max(bas[0], son[0])
+    y0, y1 = min(bas[1], son[1]), max(bas[1], son[1])
+    secilen = []
+    for s in satirlar:
+        k = s['k']
+        h = k[3] - k[1]
+        if h <= 0:
+            continue
+        ortu = min(y1, k[3]) - max(y0, k[1])
+        if ortu >= _SATIR_ORTUSU * min(h, y1 - y0) and k[0] <= x1 and k[2] >= x0:
+            secilen.append(s)
+    secilen.sort(key=lambda s: (s['k'][1] + s['k'][3], s['k'][0]))
+    siralar = []
+    for s in secilen:
+        k = s['k']
+        if siralar:
+            sira = siralar[-1]
+            ortu = min(sira['y1'], k[3]) - max(sira['y0'], k[1])
+            if ortu >= _SIRA_ORTUSU * min(sira['y1'] - sira['y0'], k[3] - k[1]):
+                sira['satirlar'].append(s)
+                sira['y0'] = min(sira['y0'], k[1])
+                sira['y1'] = max(sira['y1'], k[3])
+                continue
+        siralar.append({'y0': k[1], 'y1': k[3], 'satirlar': [s]})
+    sonuc = []
+    for i, sira in enumerate(siralar):
+        a, b = -math.inf, math.inf
+        if len(siralar) == 1:
+            a, b = x0, x1
+        elif i == 0:
+            a = ust[0]
+        elif i == len(siralar) - 1:
+            b = alt[0]
+        sonuc += [(s, a, b) for s in sira['satirlar']]
+    return sonuc
+
+
+def _vurgu_kutulari(v, satirlar):
+    """([(x0, y0, x1, y1)], alan) — ortası aralıkta kalan harfler; satır yüksekliği satırın kutusundan.
+    Hiç harf yoksa sürüklenen kutunun kendisi (yeterince büyükse); o da yoksa boş liste."""
+    kutular = []
+    for s, a, b in _vurgu_araliklari(v['bas'], v['son'], satirlar):
+        icinde = [h for h in s['harfler'] if a <= (h[0] + h[1]) / 2 <= b]
+        if icinde:
+            kutular.append((min(h[0] for h in icinde), s['k'][1], max(h[1] for h in icinde), s['k'][3]))
+    if kutular:
+        return kutular, False
+    (bx, by), (sx, sy) = v['bas'], v['son']
+    k = (min(bx, sx), min(by, sy), max(bx, sx), max(by, sy))
+    if k[2] - k[0] >= _ALAN_EN_AZ[0] and k[3] - k[1] >= _ALAN_EN_AZ[1]:
+        return [k], True
+    return [], False
+
+
+def _sayfa_noktasi(page, x, y):
+    pr = page.rect
+    return fitz.Point(pr.x0 + x * pr.width, pr.y0 + y * pr.height) * page.derotation_matrix
+
+
+def _sayfaya_cizgi_ciz(doc, pno, cizgiler):
+    no = pno + 1
+    page = doc[pno]
+    once = _parcalar(page, pno)
+    korunan = [(p, h) for p in once for h in p.harfler if not h.sentetik and not h.c.isspace()]
+    if not page.is_wrapped:
+        page.wrap_contents()
+    sekil = page.new_shape()
+    for c in cizgiler:
+        sekil.draw_polyline([_sayfa_noktasi(page, x, y) for x, y in c['noktalar']])
+        sekil.finish(color=_rgb(c['renk']), width=c['kalinlik'], closePath=False, lineCap=1, lineJoin=1)
+    sekil.commit(overlay=True)
+    page = doc.reload_page(page)
+    dizin = _harf_dizini(_parcalar(page, pno))
+    for p, h in korunan:
+        if not _var_mi(dizin, h):
+            raise PdfHatasi(f'Sayfa {no}: “{_kisalt(p.metin)}” metni çizgi eklemeden etkilendi. '
+                            'Diğer metinlere dokunmamak için PDF oluşturulmadı.', kod='denetim')
+
+
+def _sayfaya_vurgu_koy(doc, pno, vurgular, uyarilar):
+    no = pno + 1
+    page = doc[pno]
+    satirlar = _vurgu_satirlari(page, pno)
+    pr = page.rect
+    ters = page.derotation_matrix
+    for v in vurgular:
+        kutular, _alan = _vurgu_kutulari(v, satirlar)
+        if not kutular:
+            uyarilar.append(f'Sayfa {no}: bir vurgu yerleştirilemedi; vurgulanacak metin ya da alan bulunamadı.')
+            continue
+        # Dörtgenin köşe sırası yazının yönünü söyler (vurgunun yuvarlak uçları ona göre çizilir):
+        # ekrandaki köşeler içerik düzlemine taşınır, sıra korunur. Döndürülmüş sayfada normalize
+        # edilmiş dikdörtgen dörtgeni yan yatırıp oval çiziyordu (ölçüldü 29.11.2026).
+        dortgenler = []
+        for x0, y0, x1, y1 in kutular:
+            ekran = fitz.Rect(pr.x0 + x0 * pr.width, pr.y0 + y0 * pr.height,
+                              pr.x0 + x1 * pr.width, pr.y0 + y1 * pr.height)
+            dortgenler.append(ekran.quad * ters)
+        a = page.add_highlight_annot(quads=dortgenler)
+        a.set_colors(stroke=_rgb(v['renk']))
+        a.update()
 
 
 # ---------------------------------------------------------------- paragraf düzenleme

@@ -139,12 +139,13 @@ def _isle(bicim):
     """`pdf`: düzenlenmiş PDF; `word` / `excel`: (değişiklikler işlenmiş) belgenin çevirisi."""
     bas = time.monotonic()
     veri = None
-    duzeltmeler = eklemeler = paragraflar = resimler = None
+    duzeltmeler = eklemeler = paragraflar = resimler = isaretler = None
     tur = 'uretildi' if bicim == 'pdf' else bicim
 
     def olc(**ek):
         _olcum(tur, bas, veri, duzeltme=_toplam(duzeltmeler, paragraflar), ekleme=_say(eklemeler),
-               resim=_say(resimler), imza=_imza_say(resimler), **ek)
+               resim=_say(resimler), imza=_imza_say(resimler), vurgu=_tur_say(isaretler, 'vurgu'),
+               cizgi=_tur_say(isaretler, 'cizgi', 'kalem'), **ek)
 
     try:
         ad, veri = _pdf_oku()
@@ -153,6 +154,7 @@ def _isle(bicim):
             eklemeler = json.loads(request.form.get('eklemeler') or '[]')
             paragraflar = json.loads(request.form.get('paragraflar') or '[]')
             resimler = _resimleri_oku()
+            isaretler = json.loads(request.form.get('isaretler') or '[]')   # 1.23: çizgi, kalem, vurgu
         except ValueError:
             raise motor.PdfHatasi('Değişiklik listesi okunamadı.', kod='liste')
     except motor.PdfHatasi as e:
@@ -172,8 +174,8 @@ def _isle(bicim):
         return _kota_dolu(kd)
 
     try:
-        if bicim == 'pdf' or _degisiklik_var(duzeltmeler, eklemeler, paragraflar, resimler):
-            sonuc, uyarilar = motor.uygula(veri, duzeltmeler, eklemeler, paragraflar, resimler)
+        if bicim == 'pdf' or _degisiklik_var(duzeltmeler, eklemeler, paragraflar, resimler, isaretler):
+            sonuc, uyarilar = motor.uygula(veri, duzeltmeler, eklemeler, paragraflar, resimler, isaretler)
         else:
             sonuc, uyarilar = veri, []
         if bicim != 'pdf':
@@ -263,6 +265,13 @@ def _say(liste):
 
 def _imza_say(resimler):
     return sum(1 for r in resimler if r.get('imza')) if isinstance(resimler, list) else None
+
+
+def _tur_say(isaretler, *turler):
+    """1.23: Kullanım sayfasında vurgu ile çizgi (düz çizgi + kalem izi) ayrı sayılır."""
+    if not isinstance(isaretler, list):
+        return None
+    return sum(1 for m in isaretler if isinstance(m, dict) and m.get('tur') in turler)
 
 
 def _toplam(*listeler):

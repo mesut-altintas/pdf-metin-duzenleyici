@@ -210,6 +210,37 @@ def test_uret_resim_ekler_form_alanlarindan(istemci, ornek):
         assert r.status_code == 400
 
 
+def test_uret_cizgi_ve_vurgu_ekler(istemci, ornek):
+    """1.23: arayüz `isaretler` alanını JSON gönderir; vurgu açıklama, çizgi içerik olur. Bozuğu 400."""
+    import pymupdf as fitz
+    _giris(istemci)
+    veri = ornek('chrome-fatura.pdf')
+    isr = [{'tur': 'vurgu', 'sayfa': 1, 'bas': [0.1, 0.5], 'son': [0.5, 0.6], 'renk': '#ffe94d'},
+           {'tur': 'kalem', 'sayfa': 1, 'noktalar': [[0.1, 0.8], [0.2, 0.85], [0.3, 0.8]], 'renk': '#16181d',
+            'kalinlik': 2}]
+    r = istemci.post('/api/uret', headers=_xhr(istemci), data={
+        'pdf': (io.BytesIO(veri), 'f.pdf'), 'duzeltmeler': '[]', 'isaretler': json.dumps(isr)})
+    assert r.status_code == 200, r.get_data(as_text=True)[:300]
+    page = fitz.open(stream=r.data)[0]
+    assert [a.type[1] for a in page.annots()] == ['Highlight']
+    renkler = {tuple(round(c * 255) for c in d['color']) for d in page.get_drawings() if d.get('color')}
+    assert (0x16, 0x18, 0x1d) in renkler
+    for bozuk in ('{', json.dumps([dict(isr[1], kalinlik=99)]), json.dumps({'tur': 'vurgu'})):
+        r = istemci.post('/api/uret', headers=_xhr(istemci), data={
+            'pdf': (io.BytesIO(veri), 'f.pdf'), 'duzeltmeler': '[]', 'isaretler': bozuk})
+        assert r.status_code == 400, bozuk
+
+
+def test_vurgu_ve_cizim_dugmeleri(istemci):
+    _giris(istemci)
+    sayfa = istemci.get('/').get_data(as_text=True)
+    for parca in ('id="vurgu-modu"', 'id="cizim-modu"', 'id="isaret-cubuk"', 'id="isaret-pencere"',
+                  'name="cizim-araci" value="cizgi" checked', 'name="cizim-araci" value="kalem"'):
+        assert parca in sayfa, parca
+    # isaret.js, editor.js'den önce yüklenir (editor.js Isaret'i açılışta kullanır).
+    assert sayfa.index('isaret.js') < sayfa.index('editor.js')
+
+
 def test_cevir_word_ve_excel_dosya_adi_ve_turu(istemci, ornek):
     _giris(istemci)
     veri = ornek('chrome-fatura.pdf')

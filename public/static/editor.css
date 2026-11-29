@@ -591,3 +591,47 @@ a.dugme { display: inline-block; text-decoration: none; }
 @media (max-width: 600px) {
   #imza-tuval { height: 160px; }
 }
+
+/* ---------- Vurgu, düz çizgi ve kalem (1.23) ---------- */
+.sayfalar.isaret-modu .sayfa-ic { cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; }
+.sayfalar.isaret-modu .parca, .sayfalar.isaret-modu .ekleme, .sayfalar.isaret-modu .paragraf-isaret,
+.sayfalar.isaret-modu .resim-ek { pointer-events: none; }
+/* Çizerken metin çerçeveleri ve değişiklik zeminleri gizlenir (bu kipte tıklanmazlar; vurguya karışmasın). */
+.sayfalar.isaret-modu .parca { border-color: transparent !important; background: transparent !important; }
+/* Resimlerin üstünde (PDF'te de çizim resimden sonra); yapışkan araç çubuğunun (z 4) altında. */
+.isaret-katman { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 3; }
+.isaret-katman .secim-izi { stroke: rgba(31, 95, 209, 0.35); }
+.vurgu-ek { position: absolute; pointer-events: none; mix-blend-mode: multiply; border-radius: 2px; z-index: 3; }
+.vurgu-ek.secili { outline: 2px solid var(--vurgu); outline-offset: 1px; }
+.isaret-cubuk {
+  flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+  padding: 8px 10px; background: var(--yuzey); border: 1px solid var(--cizgi); border-radius: 8px;
+}
+.isaret-cubuk .bosluk { flex: 1; }
+.isaret-ipucu { flex-basis: 100%; margin: 0; }
+.arac-secim { display: inline-flex; border: 1px solid var(--cizgi); border-radius: 6px; overflow: hidden; }
+.arac-secim .secim { position: relative; cursor: pointer; }
+.arac-secim input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.arac-secim span { display: block; padding: 4px 10px; font-size: 13px; }
+.arac-secim input:checked + span { background: var(--vurgu); color: #fff; }
+.arac-secim input:focus-visible + span { outline: 2px solid var(--vurgu); outline-offset: -2px; }
+.kalinliklar { display: flex; gap: 12px; flex-wrap: wrap; font-size: 13px; }
+.kalinlik { position: relative; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.kalinlik input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+/* Örnek çizgi sabit boy bir kutunun ortasında; seçilince kutu çerçevelenir. */
+.kalinlik-ornek {
+  display: inline-flex; align-items: center; width: 30px; height: 18px; padding: 0 4px;
+  box-sizing: border-box; border-radius: 5px; box-shadow: 0 0 0 1px var(--cizgi);
+}
+.kalinlik-ornek::before { content: ''; flex: 1; height: var(--k, 2px); background: var(--metin); border-radius: 2px; }
+.kalinlik input:checked ~ .kalinlik-ornek { box-shadow: 0 0 0 2px var(--vurgu); }
+.kalinlik input:focus-visible ~ .kalinlik-ornek { outline: 2px solid var(--vurgu); outline-offset: 4px; }
+.pencere .kalinlik input { width: 1px; height: 1px; padding: 0; }
+#isaret-pencere .renkler, #isaret-pencere .kalinliklar { margin-top: 6px; }
+@media (max-width: 600px) {
+  .isaret-cubuk { gap: 6px 10px; padding: 6px 8px; }
+  .isaret-cubuk .secenek-ad {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  .isaret-cubuk .renkler, .isaret-cubuk .kalinliklar { gap: 10px; }
+}

@@ -206,3 +206,39 @@ test('1.22: kopyalar farklı resim sayılmaz; farklı resim ve yerleşim sınır
   assert.match(L.dogrula(liste(farkli)).hata, /21 farklı resim/);
   assert.match(L.dogrula(liste(Array.from({ length: 201 }, () => r(ayni)))).hata, /201 resim ve imza/);
 });
+
+test('1.23: çizgi, kalem ve vurgu kaydedilir, geri okunur; bozuğu ve sınırı aşanı reddeder', () => {
+  const isaretler = new Map([
+    ['i1', { tur: 'vurgu', sayfa: 1, bas: [0.1, 0.2], son: [0.4, 0.2], renk: '#FFE94D' }],
+    ['i2', { tur: 'cizgi', sayfa: 2, noktalar: [[0.1, 0.5], [0.9, 0.5]], renk: '#d32f2f', kalinlik: 2 }],
+    ['i3', { tur: 'kalem', sayfa: 1, noktalar: [[0.1, 0.1], [0.2, 0.3], [0.3, 0.1]], renk: '#16181d', kalinlik: 1 }],
+  ]);
+  const k = L.olustur({ dosyaAdi: 'a.pdf', sayfaSayisi: 2, parcalar: new Map(), degisiklik: new Map(), isaretler });
+  const s = L.dogrula(JSON.parse(JSON.stringify(k)));
+  assert.ok(!s.hata, s.hata);
+  assert.deepEqual(s.isaretler.map((m) => m.tur), ['vurgu', 'cizgi', 'kalem']);
+  assert.equal(s.isaretler[0].renk, '#ffe94d');
+  assert.deepEqual(s.isaretler[2].noktalar, [[0.1, 0.1], [0.2, 0.3], [0.3, 0.1]]);
+  // Yalnız işaret içeren liste de geçerli; eski listelerde alan yok.
+  const eski = JSON.parse(JSON.stringify(k));
+  delete eski.isaretler;
+  assert.equal(L.dogrula(eski).hata, 'Listede değişiklik yok.');
+  assert.deepEqual(L.dogrula(Object.assign({}, eski, { eklemeler: [] , isaretler: undefined })).hata, 'Listede değişiklik yok.');
+  const bozuklar = [
+    { tur: 'cizgi', sayfa: 1, noktalar: [[0, 0], [1, 1], [0.5, 0.5]], renk: '#000000', kalinlik: 2 },   // düz çizgi 2 nokta
+    { tur: 'kalem', sayfa: 1, noktalar: [[0, 0]], renk: '#000000', kalinlik: 2 },
+    { tur: 'kalem', sayfa: 1, noktalar: [[0, 0], [1.2, 0]], renk: '#000000', kalinlik: 2 },
+    { tur: 'kalem', sayfa: 1, noktalar: [[0, 0], [1, 0]], renk: '#000000', kalinlik: 20 },
+    { tur: 'vurgu', sayfa: 1, bas: [0, 0], son: [0.5], renk: '#000000' },
+    { tur: 'ok', sayfa: 1, noktalar: [[0, 0], [1, 0]], renk: '#000000', kalinlik: 2 },
+    { tur: 'vurgu', sayfa: 0, bas: [0, 0], son: [0.5, 0.5], renk: '#000000' },
+  ];
+  for (const b of bozuklar) {
+    assert.match(L.dogrula(Object.assign({}, k, { isaretler: [b] })).hata, /1\. çizgi ya da vurgu okunamadı/, JSON.stringify(b));
+  }
+  const cok = Array.from({ length: 301 }, () => k.isaretler[0]);
+  assert.match(L.dogrula(Object.assign({}, k, { isaretler: cok })).hata, /301 çizgi ve vurgu var; en fazla 300/);
+  const uzun = Array.from({ length: 11 }, () => ({ tur: 'kalem', sayfa: 1, renk: '#000000', kalinlik: 1,
+    noktalar: Array.from({ length: 2000 }, (_, i) => [i / 2000, 0.5]) }));
+  assert.match(L.dogrula(Object.assign({}, k, { isaretler: uzun })).hata, /çok uzun/);
+});

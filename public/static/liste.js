@@ -24,9 +24,13 @@
   const AZAMI_YERLESIM = 200;     // kopyalar dahil (motor.AZAMI_YERLESIM ile aynı)
   const AZAMI_KAYNAK = 4_200_000; // resmin base64 metni (~3 MB; motor.AZAMI_RESIM_BAYT)
   const KAYNAK_DESENI = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/;
+  const AZAMI_ISARET = 300;       // motor.AZAMI_ISARET ile aynı (1.23)
+  const AZAMI_NOKTA = 2000;       // motor.AZAMI_NOKTA (bir kalem izi)
+  const AZAMI_TOPLAM_NOKTA = 20000;
+  const KALINLIK = [0.5, 12];     // motor.ISARET_KALINLIK (pt)
 
   function olustur({ dosyaAdi, parmakIzi, sayfaSayisi, uygulamaSurumu, parcalar, degisiklik, eklemeler,
-    paragraflar, paragrafDegisiklik, resimler, zaman }) {
+    paragraflar, paragrafDegisiklik, resimler, isaretler, zaman }) {
     const liste = [];
     degisiklik.forEach((d, id) => {
       const p = parcalar.get(id);
@@ -61,7 +65,25 @@
         sayfa: r.sayfa, x: r.x, y: r.y, w: r.w, h: r.h, donus: r.donus, saydamlik: r.saydamlik,
         beyaz: !!r.beyaz, kaynak: r.kaynak, ...(r.imza ? { imza: true } : {}),   // imza: 1.21
       })),
+      // 1.23: vurgu (sürüklemenin başı ve sonu), düz çizgi ve kalem izi.
+      isaretler: Array.from((isaretler || new Map()).values()).map((m) => (m.tur === 'vurgu'
+        ? { tur: 'vurgu', sayfa: m.sayfa, bas: m.bas.slice(), son: m.son.slice(), renk: m.renk }
+        : { tur: m.tur, sayfa: m.sayfa, noktalar: m.noktalar.map((n) => n.slice()), renk: m.renk, kalinlik: m.kalinlik })),
     };
+  }
+
+  function noktaMi(v) {
+    return Array.isArray(v) && v.length === 2 && v.every((x) => sayiMi(x) && x >= 0 && x <= 1);
+  }
+
+  function isaretGecerli(m) {
+    if (!m || typeof m !== 'object' || !Number.isInteger(m.sayfa) || m.sayfa < 1
+        || typeof m.renk !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(m.renk)) return false;
+    if (m.tur === 'vurgu') return noktaMi(m.bas) && noktaMi(m.son);
+    if (m.tur !== 'cizgi' && m.tur !== 'kalem') return false;
+    return Array.isArray(m.noktalar) && m.noktalar.length >= 2 && m.noktalar.length <= AZAMI_NOKTA
+      && (m.tur === 'kalem' || m.noktalar.length === 2) && m.noktalar.every(noktaMi)
+      && sayiMi(m.kalinlik) && m.kalinlik >= KALINLIK[0] && m.kalinlik <= KALINLIK[1];
   }
 
   function resimGecerli(r) {
@@ -111,7 +133,12 @@
     if (farkliKaynak > AZAMI_RESIM) {
       return { hata: `Listede ${farkliKaynak} farklı resim var; en fazla ${AZAMI_RESIM} yüklenebilir.` };
     }
-    if (ham.length === 0 && hamEk.length === 0 && hamPar.length === 0 && hamRes.length === 0) {
+    const hamIsr = veri.isaretler === undefined ? [] : veri.isaretler;      // 1.23'ten önceki listelerde yok
+    if (!Array.isArray(hamIsr)) return { hata: 'Liste bozuk: çizgi ve vurgular okunamadı.' };
+    if (hamIsr.length > AZAMI_ISARET) {
+      return { hata: `Listede ${hamIsr.length} çizgi ve vurgu var; en fazla ${AZAMI_ISARET} yüklenebilir.` };
+    }
+    if (ham.length === 0 && hamEk.length === 0 && hamPar.length === 0 && hamRes.length === 0 && hamIsr.length === 0) {
       return { hata: 'Listede değişiklik yok.' };
     }
     if (ham.length > AZAMI_DEGISIKLIK) {
@@ -165,12 +192,27 @@
       resimler.push({ sayfa: r.sayfa, x: r.x, y: r.y, w: r.w, h: r.h, donus: r.donus, saydamlik: r.saydamlik,
         beyaz: r.beyaz, kaynak: r.kaynak, ...(r.imza ? { imza: true } : {}) });
     }
+    const isaretler = [];
+    let nokta = 0;
+    for (let i = 0; i < hamIsr.length; i += 1) {
+      const m = hamIsr[i];
+      if (!isaretGecerli(m)) return { hata: `Liste bozuk: ${i + 1}. çizgi ya da vurgu okunamadı.` };
+      if (m.tur === 'vurgu') {
+        isaretler.push({ tur: 'vurgu', sayfa: m.sayfa, bas: m.bas.slice(), son: m.son.slice(), renk: m.renk.toLowerCase() });
+      } else {
+        nokta += m.noktalar.length;
+        isaretler.push({ tur: m.tur, sayfa: m.sayfa, noktalar: m.noktalar.map((n) => n.slice()),
+          renk: m.renk.toLowerCase(), kalinlik: m.kalinlik });
+      }
+    }
+    if (nokta > AZAMI_TOPLAM_NOKTA) return { hata: 'Listedeki çizimler çok uzun; yüklenemiyor.' };
     const dosya = veri.dosya && typeof veri.dosya === 'object' ? veri.dosya : {};
     return {
       liste,
       eklemeler,
       paragraflar,
       resimler,
+      isaretler,
       dosya: {
         ad: typeof dosya.ad === 'string' ? dosya.ad : '',
         parmak_izi: typeof dosya.parmak_izi === 'string' ? dosya.parmak_izi : '',

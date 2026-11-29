@@ -91,7 +91,8 @@ def test_dosya_adi_ve_hata_metni_kaydedilmez(app, ornek):
     conn.close()
     assert kolonlar == {'id', 'zaman', 'kullanici', 'tur', 'basarili', 'hata', 'sayfa', 'boyut',
                         'duzeltme', 'ekleme', 'uyari', 'sure_ms', 'belge', 'resim',   # resim: sayı (1.17)
-                        'imza'}                                                      # imza: sayı (1.21)
+                        'imza',                                                      # imza: sayı (1.21)
+                        'vurgu', 'cizgi'}                                            # sayı (1.23)
 
 
 def test_istemci_olaylari_ve_dogrulama(app):
@@ -211,3 +212,22 @@ def test_imza_ayrica_sayilir(app, ornek):
     deger = {e: d for d, e in re.findall(r'<span class="deger">(\d+)</span><span class="etiket">([^<]+)</span>', sayfa)}
     assert deger['Eklenen imza'] == '1'
     assert '<th>İmza</th>' in sayfa and '1 imza' in sayfa
+
+
+def test_vurgu_ve_cizgi_ayri_sayilir(app, ornek):
+    """Kullanıcı kararı (29.11.2026): vurgu ile çizgi (düz çizgi + kalem izi) kullanım kaydında ayrı
+    sayılır (yalnız sayı)."""
+    ist = _giris(app)
+    veri = ornek('chrome-fatura.pdf')
+    cizgi = {'tur': 'cizgi', 'sayfa': 1, 'noktalar': [[0.1, 0.9], [0.5, 0.9]], 'renk': '#16181d', 'kalinlik': 2}
+    isr = [{'tur': 'vurgu', 'sayfa': 1, 'bas': [0.1, 0.5], 'son': [0.5, 0.6], 'renk': '#ffe94d'}, cizgi,
+           dict(cizgi, tur='kalem', noktalar=[[0.1, 0.8], [0.2, 0.85], [0.3, 0.8]])]
+    r = ist.post('/api/uret', headers=_xhr(ist), data={
+        'pdf': (io.BytesIO(veri), 'a.pdf'), 'duzeltmeler': '[]', 'isaretler': json.dumps(isr)})
+    assert r.status_code == 200, r.get_data(as_text=True)[:300]
+    son = vt.sorgu("SELECT tur, vurgu, cizgi, resim, imza FROM kullanim_olayi ORDER BY id DESC LIMIT 1")[0]
+    assert (son['tur'], son['vurgu'], son['cizgi'], son['resim'], son['imza']) == ('uretildi', 1, 2, 0, 0)
+    sayfa = ist.get('/yonetim/kullanim').get_data(as_text=True)
+    deger = {e: d for d, e in re.findall(r'<span class="deger">(\d+)</span><span class="etiket">([^<]+)</span>', sayfa)}
+    assert (deger['Vurgu'], deger['Çizgi']) == ('1', '2')
+    assert '<th>Vurgu</th><th>Çizgi</th>' in sayfa and '1 vurgu' in sayfa and '2 çizgi' in sayfa
