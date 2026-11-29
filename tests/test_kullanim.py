@@ -93,7 +93,8 @@ def test_dosya_adi_ve_hata_metni_kaydedilmez(app, ornek):
                         'duzeltme', 'ekleme', 'uyari', 'sure_ms', 'belge', 'resim',   # resim: sayı (1.17)
                         'imza',                                                      # imza: sayı (1.21)
                         'vurgu', 'cizgi',                                            # sayı (1.23)
-                        'dosya'}                                                     # birleşen dosya (1.24)
+                        'dosya',                                                     # birleşen dosya (1.24)
+                        'kapat'}                                                     # kapatma sayısı (1.26)
 
 
 def test_istemci_olaylari_ve_dogrulama(app):
