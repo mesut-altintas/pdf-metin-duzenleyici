@@ -97,7 +97,10 @@ def test_tamamen_ortulen_cizim_silinir_kismen_ortulen_kalir_notlar_durur():
     page.insert_text((72, 300), 'yazi', fontsize=12)
     page.draw_line((100, 100), (140, 100), color=(1, 0, 0), width=2)      # tamamen kutuda
     page.draw_line((100, 150), (500, 150), color=(0, 0, 1), width=2)      # kutudan taşıyor
-    page.add_text_annot((400, 400), 'eski not')
+    # Kutunun üstündeki not ve bağlantı: karartma onları da siliyor (ölçüldü), motor yerine koyar
+    # (metin düzeltmedeki kural, docs/kapatma.md "bilerek bırakılan").
+    page.add_text_annot((120, 120), 'eski not')
+    page.insert_link({'kind': fitz.LINK_URI, 'from': fitz.Rect(90, 95, 190, 115), 'uri': 'https://ornek.test'})
     veri = doc.tobytes()
     W, H = page.rect.width, page.rect.height
     sonuc, _ = motor.uygula(veri, [], isaretler=[_kapat([80 / W, 90 / H], [200 / W, 160 / H])])
@@ -105,6 +108,7 @@ def test_tamamen_ortulen_cizim_silinir_kismen_ortulen_kalir_notlar_durur():
     renkler = sorted(tuple(round(c) for c in d['color']) for d in out.get_drawings() if d.get('color'))
     assert (1, 0, 0) not in renkler and (0, 0, 1) in renkler
     assert [a.type[1] for a in out.annots()] == ['Text']
+    assert [l.get('uri') for l in out.get_links()] == ['https://ornek.test']
 
 
 def test_kapatmanin_ustune_konan_vurgu_ve_cizgi_kalir():
