@@ -234,10 +234,10 @@ test('1.23: çizgi, kalem ve vurgu kaydedilir, geri okunur; bozuğu ve sınırı
     { tur: 'vurgu', sayfa: 0, bas: [0, 0], son: [0.5, 0.5], renk: '#000000' },
   ];
   for (const b of bozuklar) {
-    assert.match(L.dogrula(Object.assign({}, k, { isaretler: [b] })).hata, /1\. çizgi ya da vurgu okunamadı/, JSON.stringify(b));
+    assert.match(L.dogrula(Object.assign({}, k, { isaretler: [b] })).hata, /1\. çizgi, vurgu ya da kapatma okunamadı/, JSON.stringify(b));
   }
   const cok = Array.from({ length: 301 }, () => k.isaretler[0]);
-  assert.match(L.dogrula(Object.assign({}, k, { isaretler: cok })).hata, /301 çizgi ve vurgu var; en fazla 300/);
+  assert.match(L.dogrula(Object.assign({}, k, { isaretler: cok })).hata, /301 çizgi, vurgu ve kapatma var; en fazla 300/);
   const uzun = Array.from({ length: 11 }, () => ({ tur: 'kalem', sayfa: 1, renk: '#000000', kalinlik: 1,
     noktalar: Array.from({ length: 2000 }, (_, i) => [i / 2000, 0.5]) }));
   assert.match(L.dogrula(Object.assign({}, k, { isaretler: uzun })).hata, /çok uzun/);

@@ -24,6 +24,12 @@
     { ad: 'mavi', etiket: 'Mavi', deger: '#1f49c4' },
     { ad: 'kirmizi', etiket: 'Kırmızı', deger: '#d32f2f' },
   ];
+  // Kapatma (1.26): varsayılan kutunun çevresindeki kâğıt rengi ("zemin" seçimi renk değil, işaret).
+  const KAPAT_RENKLERI = [
+    { ad: 'zemin', etiket: 'Zemin rengi', deger: 'zemin' },
+    { ad: 'beyaz', etiket: 'Beyaz', deger: '#ffffff' },
+    { ad: 'siyah', etiket: 'Siyah', deger: '#000000' },
+  ];
   const KALINLIKLAR = [
     { ad: 'ince', etiket: 'İnce', deger: 1 },
     { ad: 'orta', etiket: 'Orta', deger: 2 },
@@ -189,11 +195,36 @@
     return noktalar.map(([x, y]) => [x + kx, y + ky]);
   }
 
+  /* Kutunun hemen dışındaki ince şeridin (2–6 piksel) ortanca rengi: kâğıdın rengi. Şeritteki yazı
+   * pikselleri azınlıkta kaldıkça ortancayı değiştirmez. veri: sayfa görüntüsü RGBA; kutu piksel
+   * [x0, y0, x1, y1]. Şerit görüntünün dışına taşmaz; hiç piksel yoksa beyaz. → '#rrggbb' */
+  function zeminRengi(veri, en, boy, kutu, ic = 2, dis = 6) {
+    const [x0, y0, x1, y1] = kutu.map(Math.round);
+    const kanallar = [[], [], []];
+    for (let y = Math.max(0, y0 - dis); y < Math.min(boy, y1 + dis); y++) {
+      for (let x = Math.max(0, x0 - dis); x < Math.min(en, x1 + dis); x++) {
+        const icinde = x >= x0 - ic && x < x1 + ic && y >= y0 - ic && y < y1 + ic;
+        if (icinde) continue;
+        const i = (y * en + x) * 4;
+        for (let k = 0; k < 3; k++) kanallar[k].push(veri[i + k]);
+      }
+    }
+    if (!kanallar[0].length) return '#ffffff';
+    const ortanca = (a) => { a.sort((p, q) => p - q); return a[a.length >> 1]; };
+    return `#${kanallar.map((a) => ortanca(a).toString(16).padStart(2, '0')).join('')}`;
+  }
+
+  /* Kapatılan alanın içine yazılacak metnin önerilen boyutu (pt): tek satırı örten kutu yazı boyunun
+   * ~1,6 katı (tarayıcıda ölçüldü: 22 pt yazıyı örten kutu 36 pt). 0,5'e yuvarlanır, 4–200 arası. */
+  function kutuYaziBoyu(yukseklikPt) {
+    return Math.min(200, Math.max(4, Math.round(yukseklikPt * 0.6 * 2) / 2));
+  }
+
   const yuvarla = (v) => Math.round(v * 1e5) / 1e5;
   const kis = (v) => Math.min(1, Math.max(0, v));
 
   const disa = {
-    VURGU_RENKLERI, CIZGI_RENKLERI, KALINLIKLAR, ALAN_EN_AZ,
+    VURGU_RENKLERI, CIZGI_RENKLERI, KAPAT_RENKLERI, KALINLIKLAR, ALAN_EN_AZ, zeminRengi, kutuYaziBoyu,
     satirlar, vurguAraliklari, parcaAraligi, vurguKutulari, duzelt, sadelestir, uzaklik, kaydir, yuvarla, kis,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = disa;

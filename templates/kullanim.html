@@ -26,6 +26,7 @@
     <div class="ozet-kutu"><span class="deger">{{ toplam.imza }}</span><span class="etiket">Eklenen imza</span></div>
     <div class="ozet-kutu"><span class="deger">{{ toplam.vurgu }}</span><span class="etiket">Vurgu</span></div>
     <div class="ozet-kutu"><span class="deger">{{ toplam.cizgi }}</span><span class="etiket">Çizgi</span></div>
+    <div class="ozet-kutu"><span class="deger">{{ toplam.kapat }}</span><span class="etiket">Kapatma</span></div>
     <div class="ozet-kutu"><span class="deger">{{ toplam.cevrilen }}</span><span class="etiket">Word / Excel'e çevrilen</span></div>
     <div class="ozet-kutu"><span class="deger">{{ toplam.birlestirilen }}</span><span class="etiket">Birleştirilen</span></div>
     <div class="ozet-kutu"><span class="deger">{{ toplam.taranan }}</span><span class="etiket">Taranan</span></div>
@@ -40,7 +41,7 @@
     <table class="tablo">
       <thead>
         <tr><th>Kullanıcı</th><th>Giriş</th><th>Açılan PDF</th><th>Farklı dosya</th><th>Sayfa</th>
-            <th>Oluşturulan</th><th>Değiştirilen metin</th><th>Eklenen metin</th><th>İmza</th><th>Vurgu</th><th>Çizgi</th><th>Çevrilen</th><th>Birleştirilen</th><th>Taranan</th><th>İndirilen</th><th>Sorun</th><th>Son kullanım</th></tr>
+            <th>Oluşturulan</th><th>Değiştirilen metin</th><th>Eklenen metin</th><th>İmza</th><th>Vurgu</th><th>Çizgi</th><th>Kapatma</th><th>Çevrilen</th><th>Birleştirilen</th><th>Taranan</th><th>İndirilen</th><th>Sorun</th><th>Son kullanım</th></tr>
       </thead>
       <tbody>
         {% for r in satirlar %}
@@ -56,6 +57,7 @@
           <td data-etiket="İmza">{{ r.imza }}</td>
           <td data-etiket="Vurgu">{{ r.vurgu }}</td>
           <td data-etiket="Çizgi">{{ r.cizgi }}</td>
+          <td data-etiket="Kapatma">{{ r.kapat }}</td>
           <td data-etiket="Çevrilen">{{ r.cevrilen }}</td>
           <td data-etiket="Birleştirilen">{{ r.birlestirilen }}</td>
           <td data-etiket="Taranan">{{ r.taranan }}</td>
@@ -89,6 +91,7 @@
           {%- if o.imza %} · {{ o.imza }} imza{% endif %}
           {%- if o.vurgu %} · {{ o.vurgu }} vurgu{% endif %}
           {%- if o.cizgi %} · {{ o.cizgi }} çizgi{% endif %}
+          {%- if o.kapat %} · {{ o.kapat }} kapatma{% endif %}
           {%- if o.dosya %} · {{ o.dosya }} dosya{% endif %}
           {%- if o.uyari %} · {{ o.uyari }} uyarı{% endif %}
           {%- if o.sure_ms is not none %} · {% if o.sure_ms < 1000 %}{{ o.sure_ms }} ms{% else %}{{ '%.1f'|format(o.sure_ms / 1000)|replace('.', ',') }} sn{% endif %}{% endif %}

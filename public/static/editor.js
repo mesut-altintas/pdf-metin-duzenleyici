@@ -728,6 +728,7 @@
     paragraflar.clear();
     parcaPar.clear();
     sayfaBilgi.clear();
+    sayfaPikselleri.clear();                  // kapatmanın zemin rengi (1.26)
     let duzenlenebilir = 0;
     const fontlar = new Map();
 
@@ -1546,7 +1547,7 @@
     const ekNot = (eklemeler.size ? `, ${eklemeler.size} eklenen metin` : '')
       + (paragrafDegisiklik.size ? `, ${paragrafDegisiklik.size} paragraf` : '')
       + (resimler.size ? `, ${resimler.size} resim` : '')
-      + (isaretler.size ? `, ${isaretler.size} çizgi ve vurgu` : '');
+      + (isaretler.size ? `, ${isaretler.size} çizgi, vurgu ve kapatma` : '');
     durum($('#liste-durum'), `Liste kaydedildi: ${degisiklik.size} değişiklik${ekNot}. Aynı şablondaki bir PDF'e "Liste yükle" ile uygulayabilirsiniz.`);
     $('#liste-durum').classList.remove('hata');
     olayBildir('liste_kaydedildi', { duzeltme: toplamDegisiklik() });
@@ -1642,7 +1643,7 @@
     const baslik = document.createElement('strong');
     baslik.textContent = `${uygulanan} değişiklik` + (parSayisi ? `, ${parSayisi} paragraf` : '')
       + (eklenen ? `, ${eklenen} eklenen metin` : '') + (resimSayisi ? `, ${resimSayisi} resim` : '')
-      + (isaretSayisi ? `, ${isaretSayisi} çizgi ve vurgu` : '') + ' yüklendi.';
+      + (isaretSayisi ? `, ${isaretSayisi} çizgi, vurgu ve kapatma` : '') + ' yüklendi.';
     kutu.appendChild(baslik);
     const notlar = [];
     if (sonuc.dosya.parmak_izi && dosyaIzi && sonuc.dosya.parmak_izi !== dosyaIzi) {
@@ -1824,7 +1825,10 @@
     } else {
       fontSecenekleriniDoldur(ilk ? fontAnahtari({ tur: 'belge', ad: ilk.ad }) : 's:helv');
       $('#ekle-metin').value = '';
-      $('#ekle-boyut').value = String(ilk && ilk.boyut ? ilk.boyut : 12);
+      // Kapatılan alana yazılıyorsa (taranmış sayfada yazı tipi yok) boyut kutunun yüksekliğinden (1.26).
+      const kutu = kapatAltinda(konum);
+      $('#ekle-boyut').value = String(kutu ? Isaret.kutuYaziBoyu((kutu[3] - kutu[1]) * sayfaOlcusu(sayfaNo).h)
+        : (ilk && ilk.boyut ? ilk.boyut : 12));
       $('#ekle-renk').value = ilk && ilk.renk ? ilk.renk : '#000000';
     }
     $('#ekle-baslik').textContent = e ? 'Eklenen metni düzenle' : 'Metin ekle';
@@ -2862,23 +2866,26 @@
   const AZAMI_TOPLAM_NOKTA = 20000;      // motor.AZAMI_TOPLAM_NOKTA
   const KALEM_TOLERANS = 0.3;            // pt; kalem izi bu kadar sapmayla sadeleşir
   const SVG_NS = 'http://www.w3.org/2000/svg';
-  const ISARET_ADI = { vurgu: 'Vurgu', cizgi: 'Düz çizgi', kalem: 'Kalem' };
+  const ISARET_ADI = { vurgu: 'Vurgu', cizgi: 'Düz çizgi', kalem: 'Kalem', kapat: 'Kapatma' };
   const IPUCU = {
     vurgu: 'Vurgulanacak metnin üstünden sürükleyin; yazı olmayan yerde dikdörtgen vurgulanır. Var olan vurguya tıklayınca rengini değiştirir ya da kaldırırsınız.',
     cizgi: 'Çizginin başından sonuna sürükleyin; yataya ya da dikeye yakınsa düzelir. Var olan çizgiyi sürükleyerek taşır, tıklayınca ayarlarını açarsınız.',
     kalem: 'Sayfada serbestçe çizin. Var olan çizime tıklayınca rengini, kalınlığını değiştirir ya da kaldırırsınız.',
+    kapat: 'Kapatılacak alanı sürükleyin: altındaki yazı ve görüntü PDF\'ten gerçekten silinir. Sonra "Metin ekle" ile üstüne yazabilirsiniz. Var olan kutuya tıklayınca rengini değiştirir ya da kaldırırsınız.',
   };
   // Dar ekranda çubuk yapışkan araç çubuğunun içinde: kısa tutulur, sayfaya yer kalsın.
   const IPUCU_KISA = {
     vurgu: 'Metnin üstünden sürükleyin.',
     cizgi: 'Sürükleyerek çizin; çizgiyi sürükleyip taşıyın.',
     kalem: 'Parmağınızla çizin.',
+    kapat: 'Kapatılacak alanı sürükleyin; altı silinir.',
   };
   const isaretAyar = {
     vurguRenk: Isaret.VURGU_RENKLERI[0].deger,
     cizgiRenk: Isaret.CIZGI_RENKLERI[0].deger,
     kalinlik: Isaret.KALINLIKLAR[1].deger,
     arac: 'cizgi',
+    kapatRenk: Isaret.KAPAT_RENKLERI[0].deger,      // 'zemin' ya da '#rrggbb'
   };
   let seciliIsaret = null;
   let acikIsaret = null;
@@ -2886,9 +2893,29 @@
   const parmaklar = new Map();           // pointerId → {x, y}; ikinci parmak çizmeyi bırakıp kaydırır
 
   const paletAdi = (deger) => {
-    const r = Isaret.VURGU_RENKLERI.concat(Isaret.CIZGI_RENKLERI).find((x) => x.deger === deger);
+    const r = Isaret.VURGU_RENKLERI.concat(Isaret.CIZGI_RENKLERI, Isaret.KAPAT_RENKLERI).find((x) => x.deger === deger);
     return r ? r.etiket.toLocaleLowerCase('tr') : deger;
   };
+  const isaretRengiAdi = (m) => (m.tur === 'kapat' && m.zemin ? 'zemin rengi' : paletAdi(m.renk));
+  const kutuMu = (tur) => tur === 'vurgu' || tur === 'kapat';     // iki noktalı (bas, son) işaretler
+
+  // Kapatmanın zemin rengi: sayfa görüntüsünden (sunucunun çizdiği), kutunun hemen çevresi.
+  const sayfaPikselleri = new Map();     // sayfa no → {veri, en, boy}; belge değişince ciz() boşaltır
+  function zeminRengiBul(sayfa, bas, son) {
+    let s = sayfaPikselleri.get(sayfa);
+    if (!s) {
+      const img = document.querySelector(`.sayfa-ic[data-no="${sayfa}"] img`);
+      if (!img || !img.naturalWidth) return '#ffffff';
+      const c = Object.assign(document.createElement('canvas'), { width: img.naturalWidth, height: img.naturalHeight });
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      s = { veri: ctx.getImageData(0, 0, c.width, c.height).data, en: c.width, boy: c.height };
+      sayfaPikselleri.set(sayfa, s);
+    }
+    return Isaret.zeminRengi(s.veri, s.en, s.boy, [Math.min(bas[0], son[0]) * s.en, Math.min(bas[1], son[1]) * s.boy,
+      Math.max(bas[0], son[0]) * s.en, Math.max(bas[1], son[1]) * s.boy]);
+  }
+  const kapatRengi = (secim, sayfa, bas, son) => (secim === 'zemin' ? zeminRengiBul(sayfa, bas, son) : secim);
   const kalinlikAdi = (d) => {
     const k = Isaret.KALINLIKLAR.find((x) => x.deger === d);
     return k ? k.etiket.toLocaleLowerCase('tr') : `${d} pt`;
@@ -2896,15 +2923,15 @@
   const toplamNokta = () => Array.from(isaretler.values()).reduce((t, m) => t + (m.noktalar ? m.noktalar.length : 0), 0);
 
   function isaretEngeli(nokta = 0) {
-    if (isaretler.size >= AZAMI_ISARET) return `Bir belgeye en çok ${AZAMI_ISARET} çizgi ve vurgu konabilir.`;
+    if (isaretler.size >= AZAMI_ISARET) return `Bir belgeye en çok ${AZAMI_ISARET} çizgi, vurgu ve kapatma konabilir.`;
     if (toplamNokta() + nokta > AZAMI_TOPLAM_NOKTA) return 'Çizimler çok uzun; yenisi için birkaçını kaldırın.';
     return '';
   }
 
   function isaretListesi() {
     const y = Isaret.yuvarla;
-    return Array.from(isaretler.values()).map((m) => (m.tur === 'vurgu'
-      ? { tur: 'vurgu', sayfa: m.sayfa, bas: m.bas.map(y), son: m.son.map(y), renk: m.renk }
+    return Array.from(isaretler.values()).map((m) => (kutuMu(m.tur)
+      ? Object.assign({ tur: m.tur, sayfa: m.sayfa, bas: m.bas.map(y), son: m.son.map(y), renk: m.renk }, m.zemin ? { zemin: true } : {})
       : { tur: m.tur, sayfa: m.sayfa, noktalar: m.noktalar.map(([a, b]) => [y(a), y(b)]), renk: m.renk, kalinlik: m.kalinlik }));
   }
 
@@ -2917,7 +2944,9 @@
       const g = document.createElement('input');
       g.type = 'radio'; g.name = ad; g.value = r.deger; g.checked = r.deger === secili;
       const o = document.createElement('span');
-      o.className = 'renk-ornek'; o.style.background = r.deger; o.setAttribute('aria-hidden', 'true');
+      o.className = r.deger === 'zemin' ? 'renk-ornek renk-zemin' : 'renk-ornek';
+      if (r.deger !== 'zemin') o.style.background = r.deger;
+      o.setAttribute('aria-hidden', 'true');
       l.append(g, o, secenekAdi(r.etiket));
       kap.appendChild(l);
     });
@@ -2950,7 +2979,8 @@
     parmaklar.clear();
     isaretModu = tur;
     $('#sayfalar').classList.toggle('isaret-modu', !!tur);
-    [['#vurgu-modu', tur === 'vurgu'], ['#cizim-modu', tur === 'cizgi' || tur === 'kalem']].forEach(([sec, basili]) => {
+    [['#vurgu-modu', tur === 'vurgu'], ['#cizim-modu', tur === 'cizgi' || tur === 'kalem'], ['#kapat-modu', tur === 'kapat']]
+      .forEach(([sec, basili]) => {
       const d = $(sec);
       d.setAttribute('aria-pressed', basili ? 'true' : 'false');
       d.classList.toggle('birincil', basili);
@@ -2958,13 +2988,14 @@
     });
     $('#isaret-cubuk').hidden = !tur;
     if (!tur) return;
-    const vurgu = tur === 'vurgu';
-    $('#cizim-araci').hidden = vurgu;
-    $('#isaret-kalinlik').hidden = vurgu;
-    renkSecenekleri($('#isaret-renkler'), 'isaret-renk', vurgu ? Isaret.VURGU_RENKLERI : Isaret.CIZGI_RENKLERI,
-      vurgu ? isaretAyar.vurguRenk : isaretAyar.cizgiRenk);
+    const cizim = tur === 'cizgi' || tur === 'kalem';
+    $('#cizim-araci').hidden = !cizim;
+    $('#isaret-kalinlik').hidden = !cizim;
+    const [palet, secili] = tur === 'vurgu' ? [Isaret.VURGU_RENKLERI, isaretAyar.vurguRenk]
+      : tur === 'kapat' ? [Isaret.KAPAT_RENKLERI, isaretAyar.kapatRenk] : [Isaret.CIZGI_RENKLERI, isaretAyar.cizgiRenk];
+    renkSecenekleri($('#isaret-renkler'), 'isaret-renk', palet, secili);
     kalinlikSecenekleri($('#isaret-kalinlik'), 'isaret-kalinlik', isaretAyar.kalinlik);
-    if (!vurgu) {
+    if (cizim) {
       isaretAyar.arac = tur;
       document.querySelector(`input[name="cizim-araci"][value="${tur}"]`).checked = true;
     }
@@ -2974,6 +3005,7 @@
   }
 
   $('#vurgu-modu').addEventListener('click', () => isaretModuAyarla(isaretModu === 'vurgu' ? null : 'vurgu'));
+  $('#kapat-modu').addEventListener('click', () => isaretModuAyarla(isaretModu === 'kapat' ? null : 'kapat'));
   $('#cizim-modu').addEventListener('click', () => {
     isaretModuAyarla(isaretModu === 'cizgi' || isaretModu === 'kalem' ? null : isaretAyar.arac);
   });
@@ -2981,6 +3013,7 @@
   $('#cizim-araci').addEventListener('change', (ev) => { if (ev.target.name === 'cizim-araci') isaretModuAyarla(ev.target.value); });
   $('#isaret-renkler').addEventListener('change', (ev) => {
     if (isaretModu === 'vurgu') isaretAyar.vurguRenk = ev.target.value;
+    else if (isaretModu === 'kapat') isaretAyar.kapatRenk = ev.target.value;
     else isaretAyar.cizgiRenk = ev.target.value;
   });
   $('#isaret-kalinlik').addEventListener('change', (ev) => { isaretAyar.kalinlik = Number(ev.target.value); });
@@ -3024,6 +3057,9 @@
       if (m.sayfa !== no || !turler.includes(m.tur)) continue;
       if (m.tur === 'vurgu') {
         if (vurguKutulari(m).some((k) => n[0] >= k[0] && n[0] <= k[2] && n[1] >= k[1] && n[1] <= k[3])) return id;
+      } else if (m.tur === 'kapat') {
+        const k = kapatKutusu(m);
+        if (n[0] >= k[0] && n[0] <= k[2] && n[1] >= k[1] && n[1] <= k[3]) return id;
       } else if (Isaret.uzaklik(n, m.noktalar, r.width, r.height) <= Math.max(8, (m.kalinlik * pikselPt) / 2 + 6)) {
         return id;
       }
@@ -3072,12 +3108,45 @@
     });
   }
 
-  // Çizgiler önce, vurgular üstte (PDF'te de vurgu açıklaması çizimin üstünde görünür).
+  const kapatKutusu = (m) => [Math.min(m.bas[0], m.son[0]), Math.min(m.bas[1], m.son[1]),
+    Math.max(m.bas[0], m.son[0]), Math.max(m.bas[1], m.son[1])];
+
+  // Noktanın içinde kaldığı kapatma kutusu (en son eklenen önce) ya da null; konum {sayfa, x, y} oran.
+  function kapatAltinda(konum) {
+    for (const m of Array.from(isaretler.values()).reverse()) {
+      if (m.tur !== 'kapat' || m.sayfa !== konum.sayfa) continue;
+      const k = kapatKutusu(m);
+      if (konum.x >= k[0] && konum.x <= k[2] && konum.y >= k[1] && konum.y <= k[3]) return k;
+    }
+    return null;
+  }
+
+  // Kapatma kutusu: opak, sayfanın görüntüsünün ve metin çerçevelerinin üstünde, eklenen metnin altında
+  // (PDF'te de kapatma eklemelerden önce yazılır).
+  function kapatOgesi(ic, k, renk) {
+    const el = document.createElement('div');
+    el.className = 'kapat-ek';
+    el.style.left = `${k[0] * 100}%`;
+    el.style.top = `${k[1] * 100}%`;
+    el.style.width = `${(k[2] - k[0]) * 100}%`;
+    el.style.height = `${(k[3] - k[1]) * 100}%`;
+    el.style.background = renk;
+    ic.appendChild(el);
+    return el;
+  }
+
+  // Kapatmalar en altta, sonra çizgiler, vurgular üstte (PDF'teki sırayla).
   function isaretleriCiz() {
-    document.querySelectorAll('.isaret-katman, .vurgu-ek').forEach((el) => el.remove());
+    document.querySelectorAll('.isaret-katman, .vurgu-ek, .kapat-ek').forEach((el) => el.remove());
     const ic = (m) => document.querySelector(`.sayfa-ic[data-no="${m.sayfa}"]`);
     isaretler.forEach((m, id) => {
-      if (m.tur === 'vurgu' || !ic(m)) return;
+      if (m.tur !== 'kapat' || !ic(m)) return;
+      const el = kapatOgesi(ic(m), kapatKutusu(m), m.renk);
+      el.dataset.is = id;
+      el.classList.toggle('secili', id === seciliIsaret);
+    });
+    isaretler.forEach((m, id) => {
+      if (kutuMu(m.tur) || !ic(m)) return;
       const svg = katman(ic(m));
       if (id === seciliIsaret) cizgiOgesi(svg, m, 8).classList.add('secim-izi');
       cizgiOgesi(svg, m).dataset.is = id;
@@ -3098,6 +3167,11 @@
     if (c.tur === 'vurgu') {
       const { kutular } = Isaret.vurguKutulari(c.bas, c.son, sayfaParcalari(c.sayfa));
       vurguOgeleri(c.ic, kutular, isaretAyar.vurguRenk).forEach((el) => el.classList.add('isaret-onizleme'));
+      return;
+    }
+    if (c.tur === 'kapat') {
+      const k = kapatKutusu(c);
+      kapatOgesi(c.ic, k, kapatRengi(isaretAyar.kapatRenk, c.sayfa, c.bas, c.son)).classList.add('isaret-onizleme');
       return;
     }
     const noktalar = c.tur === 'cizgi' ? [c.bas, c.son] : c.noktalar;
@@ -3183,7 +3257,7 @@
     cizim = null;
     onizlemeyiKaldir();
     if (!c.oynadi) {
-      const id = isaretBul(c.ic, ev.clientX, ev.clientY, c.tur === 'vurgu' ? ['vurgu'] : ['cizgi', 'kalem']);
+      const id = isaretBul(c.ic, ev.clientX, ev.clientY, kutuMu(c.tur) ? [c.tur] : ['cizgi', 'kalem']);
       if (id) isaretPenceresi(id);
       else if (c.tur === 'vurgu') durum($('#islem-durum'), 'Vurgulamak için metnin üstünden sürükleyin.');
       return;
@@ -3197,6 +3271,11 @@
         return;
       }
       yeni = { tur: 'vurgu', sayfa: c.sayfa, bas: c.bas, son: c.son, renk: isaretAyar.vurguRenk };
+    } else if (c.tur === 'kapat') {
+      const k = kapatKutusu(c);
+      if (k[2] - k[0] < Isaret.ALAN_EN_AZ[1] || k[3] - k[1] < Isaret.ALAN_EN_AZ[1]) return;      // dokunma ya da çizgi
+      yeni = Object.assign({ tur: 'kapat', sayfa: c.sayfa, bas: c.bas, son: c.son,
+        renk: kapatRengi(isaretAyar.kapatRenk, c.sayfa, c.bas, c.son) }, isaretAyar.kapatRenk === 'zemin' ? { zemin: true } : {});
     } else {
       let noktalar = c.tur === 'cizgi' ? [c.bas, c.son] : c.noktalar;
       const uzunluk = Math.max(...noktalar.map(([x, y]) => Math.hypot((x - c.bas[0]) * w, (y - c.bas[1]) * h)));
@@ -3238,7 +3317,7 @@
       sno.textContent = `S${m.sayfa}`;
       const t = document.createElement('span');
       t.className = 'yeni-m';
-      t.textContent = `＋ ${ISARET_ADI[m.tur]} (${paletAdi(m.renk)}${m.kalinlik ? `, ${kalinlikAdi(m.kalinlik)}` : ''})`;
+      t.textContent = `＋ ${ISARET_ADI[m.tur]} (${isaretRengiAdi(m)}${m.kalinlik ? `, ${kalinlikAdi(m.kalinlik)}` : ''})`;
       oz.append(sno, t);
       const k = document.createElement('button');
       k.type = 'button';
@@ -3273,20 +3352,30 @@
     acikIsaret = id;
     seciliIsaret = id;
     isaretleriCiz();
-    const vurgu = m.tur === 'vurgu';
+    const cizim = m.tur === 'cizgi' || m.tur === 'kalem';
     $('#isaret-pencere-baslik').textContent = ISARET_ADI[m.tur];
-    $('#isaret-pencere-bilgi').textContent = vurgu
-      ? `Sayfa ${m.sayfa}. PDF'e vurgu olarak eklenir: yazı okunur kalır, PDF okuyucularında vurgu olarak görünür.`
-      : `Sayfa ${m.sayfa}. Sayfaya kalıcı çizilir.`;
-    renkSecenekleri($('#isaret-p-renkler'), 'isaret-p-renk', vurgu ? Isaret.VURGU_RENKLERI : Isaret.CIZGI_RENKLERI, m.renk);
-    $('#isaret-p-kalinlik-alan').hidden = vurgu;
-    if (!vurgu) kalinlikSecenekleri($('#isaret-p-kalinlik'), 'isaret-p-kalinlik', m.kalinlik);
+    $('#isaret-pencere-bilgi').textContent = {
+      vurgu: `Sayfa ${m.sayfa}. PDF'e vurgu olarak eklenir: yazı okunur kalır, PDF okuyucularında vurgu olarak görünür.`,
+      kapat: `Sayfa ${m.sayfa}. Kutunun altındaki yazı ve görüntü PDF'ten silinir, geri getirilemez. Üstüne "Metin ekle" ile yazabilirsiniz.`,
+    }[m.tur] || `Sayfa ${m.sayfa}. Sayfaya kalıcı çizilir.`;
+    const [palet, secili] = m.tur === 'vurgu' ? [Isaret.VURGU_RENKLERI, m.renk]
+      : m.tur === 'kapat' ? [Isaret.KAPAT_RENKLERI, m.zemin ? 'zemin' : m.renk] : [Isaret.CIZGI_RENKLERI, m.renk];
+    renkSecenekleri($('#isaret-p-renkler'), 'isaret-p-renk', palet, secili);
+    $('#isaret-p-kalinlik-alan').hidden = !cizim;
+    if (cizim) kalinlikSecenekleri($('#isaret-p-kalinlik'), 'isaret-p-kalinlik', m.kalinlik);
     $('#isaret-pencere').showModal();
   }
 
   $('#isaret-p-renkler').addEventListener('change', (ev) => {
     const m = isaretler.get(acikIsaret);
-    if (m) { m.renk = ev.target.value; degisti(); }
+    if (!m) return;
+    if (m.tur === 'kapat') {
+      m.zemin = ev.target.value === 'zemin';
+      m.renk = kapatRengi(ev.target.value, m.sayfa, m.bas, m.son);
+    } else {
+      m.renk = ev.target.value;
+    }
+    degisti();
   });
   $('#isaret-p-kalinlik').addEventListener('change', (ev) => {
     const m = isaretler.get(acikIsaret);

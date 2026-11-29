@@ -146,7 +146,7 @@ def _isle(bicim):
     def olc(**ek):
         _olcum(tur, bas, veri, duzeltme=_toplam(duzeltmeler, paragraflar), ekleme=_say(eklemeler),
                resim=_say(resimler), imza=_imza_say(resimler), vurgu=_tur_say(isaretler, 'vurgu'),
-               cizgi=_tur_say(isaretler, 'cizgi', 'kalem'), **ek)
+               cizgi=_tur_say(isaretler, 'cizgi', 'kalem'), kapat=_tur_say(isaretler, 'kapat'), **ek)
 
     try:
         ad, veri = _pdf_oku()
@@ -155,7 +155,7 @@ def _isle(bicim):
             eklemeler = json.loads(request.form.get('eklemeler') or '[]')
             paragraflar = json.loads(request.form.get('paragraflar') or '[]')
             resimler = _resimleri_oku()
-            isaretler = json.loads(request.form.get('isaretler') or '[]')   # 1.23: çizgi, kalem, vurgu
+            isaretler = json.loads(request.form.get('isaretler') or '[]')   # 1.23: çizgi, kalem, vurgu; 1.26: kapat
         except ValueError:
             raise motor.PdfHatasi('Değişiklik listesi okunamadı.', kod='liste')
     except motor.PdfHatasi as e:

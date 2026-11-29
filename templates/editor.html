@@ -127,6 +127,8 @@
       <span class="kucuk-not ekle-ipucu" id="resim-ipucu" hidden>Resmin konacağı yere tıklayın.</span>
       <button type="button" class="dugme ikincil kucuk" id="vurgu-modu" aria-pressed="false" aria-controls="isaret-cubuk">Vurgula</button>
       <button type="button" class="dugme ikincil kucuk" id="cizim-modu" aria-pressed="false" aria-controls="isaret-cubuk">Çiz</button>
+      <button type="button" class="dugme ikincil kucuk" id="kapat-modu" aria-pressed="false" aria-controls="isaret-cubuk"
+              title="Alanın üstünü kapatır ve altındaki yazıyı, görüntüyü PDF'ten siler">Kapat</button>
       <!-- 1.23: vurgu ve çizim kipinin ayarları; renk ve kalınlık seçenekleri isaret.js'den doldurulur. -->
       <div class="isaret-cubuk" id="isaret-cubuk" role="group" aria-label="Vurgu ve çizim ayarları" hidden>
         <div class="arac-secim" id="cizim-araci" role="radiogroup" aria-label="Çizim aracı">
@@ -184,7 +186,7 @@
         <ul id="eklemeler" class="liste"></ul>
         <h3 class="kucuk-baslik" id="resim-baslik" hidden>Eklenen resimler</h3>
         <ul id="resim-listesi" class="liste"></ul>
-        <h3 class="kucuk-baslik" id="isaret-baslik" hidden>Çizgi ve vurgular</h3>
+        <h3 class="kucuk-baslik" id="isaret-baslik" hidden>Çizgi, vurgu ve kapatmalar</h3>
         <ul id="isaret-listesi" class="liste"></ul>
         <div class="liste-dugmeleri">
           <button type="button" class="dugme ikincil kucuk" id="liste-kaydet" disabled

@@ -700,3 +700,10 @@ a.dugme { display: inline-block; text-decoration: none; }
   .tarama-listesi { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .kose-pencere { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 14px 14px 0 0; }
 }
+
+/* ---------- Kapatma (1.26) ---------- */
+/* Opak kutu: sayfa görüntüsünün üstünde, eklenen metnin (z 2) ve resmin altında. */
+.kapat-ek { position: absolute; pointer-events: none; z-index: 1; box-shadow: 0 0 0 1px rgba(31, 95, 209, 0.35); }
+.kapat-ek.secili { outline: 2px solid var(--vurgu); outline-offset: 1px; }
+.kapat-ek.isaret-onizleme { box-shadow: 0 0 0 1px var(--vurgu); outline: 1px dashed var(--vurgu); }
+.renk-zemin { background: linear-gradient(135deg, #f4ecd6 0 50%, #ffffff 50% 100%); }

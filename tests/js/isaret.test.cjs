@@ -113,3 +113,29 @@ test('çizgiye uzaklık ve taşıma sayfada kalır', () => {
   const t = I.kaydir([[0.8, 0.1], [0.9, 0.2]], 0.5, -0.5);
   assert.deepEqual(t.map((n) => n.map((v) => Math.round(v * 100) / 100)), [[0.9, 0], [1, 0.1]]);
 });
+
+test('kapatma renkleri kullanıcı kararıyla: zemin rengi (ilk), beyaz, siyah', () => {
+  assert.deepEqual(I.KAPAT_RENKLERI.map((r) => r.ad), ['zemin', 'beyaz', 'siyah']);
+});
+
+test('zemin rengi kutunun çevresindeki kâğıttan; içindeki yazı ve şeritteki azınlık yazı etkilemez', () => {
+  const en = 100, boy = 60;
+  const v = new Uint8ClampedArray(en * boy * 4);
+  for (let i = 0; i < v.length; i += 4) { v[i] = 246; v[i + 1] = 238; v[i + 2] = 214; v[i + 3] = 255; }   // sarımsı kâğıt
+  const boya = (x0, y0, x1, y1, r, g, b) => {
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * en + x) * 4; v[i] = r; v[i + 1] = g; v[i + 2] = b; }
+  };
+  boya(30, 20, 70, 40, 20, 20, 20);          // kutunun içi tamamen yazı
+  boya(26, 18, 34, 42, 10, 10, 10);          // şeride taşan bir yazı parçası (azınlık)
+  assert.equal(I.zeminRengi(v, en, boy, [30, 20, 70, 40]), '#f6eed6');
+  // Görüntünün kenarındaki kutu: şerit yalnız içeride.
+  assert.equal(I.zeminRengi(v, en, boy, [0, 0, 20, 10]), '#f6eed6');
+  // Görüntünün tamamını kaplayan kutu: şerit yok → beyaz.
+  assert.equal(I.zeminRengi(v, en, boy, [-10, -10, 110, 70]), '#ffffff');
+});
+
+test('kapatma kutusuna yazılan metnin boyutu kutunun yüksekliğinden, sınırlı', () => {
+  assert.equal(I.kutuYaziBoyu(36), 21.5);        // ölçüm: 36 pt kutu, 22 pt yazı
+  assert.equal(I.kutuYaziBoyu(2), 4);
+  assert.equal(I.kutuYaziBoyu(1000), 200);
+});

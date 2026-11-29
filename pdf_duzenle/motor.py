@@ -1281,6 +1281,18 @@ def uygula(veri, duzeltmeler, eklemeler=None, paragraflar=None, resimler=None, i
         if planlar or par_planlari:
             _sayfaya_uygula(belge, pno, parcalar, planlar, uyarilar, par_planlari)
 
+    # Kapatma (1.26) düzeltmelerden sonra, eklemelerden önce: kutunun üstüne yazılan metin, konan
+    # resim, çizgi ve vurgu silinmez.
+    kapat_sayfalara = {}
+    for m in isr:
+        if m['tur'] != 'kapat':
+            continue
+        if m['sayfa'] > sayfa_sayisi:
+            raise PdfHatasi('Kapatılacak alan bu dosyada olmayan bir sayfada. PDF\'i yeniden açın.', kod='eslesmedi')
+        kapat_sayfalara.setdefault(m['sayfa'] - 1, []).append(m)
+    for pno in sorted(kapat_sayfalara):
+        _sayfaya_kapat(doc, pno, kapat_sayfalara[pno], uyarilar)
+
     # Yeni metinler düzeltmelerden sonra (silinen yere yazılan yeni metin karışmasın).
     ek_sayfalara = {}
     for e in ekler:
@@ -1306,6 +1318,8 @@ def uygula(veri, duzeltmeler, eklemeler=None, paragraflar=None, resimler=None, i
     cizgi_sayfalara = {}
     vurgu_sayfalara = {}
     for m in isr:
+        if m['tur'] == 'kapat':
+            continue
         if m['sayfa'] > sayfa_sayisi:
             raise PdfHatasi('Eklenecek çizgi ya da vurgu bu dosyada olmayan bir sayfada. PDF\'i yeniden açın.',
                             kod='eslesmedi')
@@ -1574,16 +1588,16 @@ def _nokta_mi(v):
 
 
 def _dogrula_isaret(isaretler):
-    """[{tur: 'vurgu', sayfa, bas: [x, y], son: [x, y], renk}] ya da
+    """[{tur: 'vurgu' | 'kapat', sayfa, bas: [x, y], son: [x, y], renk}] ya da
     [{tur: 'cizgi' | 'kalem', sayfa, noktalar: [[x, y], ...], renk, kalinlik (pt)}] — düz çizgi
     iki nokta, kalem izi iki ya da daha çok. Vurgunun iki noktası sürüklemenin başı ve sonu."""
     if isaretler is None:
         return []
-    hata = PdfHatasi('Çizgi ve vurgu listesi okunamadı.', kod='liste')
+    hata = PdfHatasi('Çizgi, vurgu ve kapatma listesi okunamadı.', kod='liste')
     if not isinstance(isaretler, list):
         raise hata
     if len(isaretler) > AZAMI_ISARET:
-        raise PdfHatasi(f'Bir belgeye en fazla {AZAMI_ISARET} çizgi ve vurgu konabilir.', kod='liste')
+        raise PdfHatasi(f'Bir belgeye en fazla {AZAMI_ISARET} çizgi, vurgu ve kapatma konabilir.', kod='liste')
     toplam = 0
     sonuc = []
     for m in isaretler:
@@ -1595,11 +1609,13 @@ def _dogrula_isaret(isaretler):
         if not isinstance(renk, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', renk):
             raise hata
         r = {'tur': tur, 'sayfa': sayfa, 'renk': int(renk[1:], 16)}
-        if tur == 'vurgu':
+        if tur in ('vurgu', 'kapat'):
             if not (_nokta_mi(m.get('bas')) and _nokta_mi(m.get('son'))):
                 raise hata
             r['bas'] = (float(m['bas'][0]), float(m['bas'][1]))
             r['son'] = (float(m['son'][0]), float(m['son'][1]))
+            if tur == 'kapat' and min(abs(r['bas'][0] - r['son'][0]), abs(r['bas'][1] - r['son'][1])) < 0.002:
+                raise hata
         elif tur in ('cizgi', 'kalem'):
             noktalar, kalinlik = m.get('noktalar'), m.get('kalinlik')
             if not isinstance(noktalar, list) or not all(_nokta_mi(v) for v in noktalar):
@@ -1752,6 +1768,79 @@ def _sayfaya_vurgu_koy(doc, pno, vurgular, uyarilar):
         a = page.add_highlight_annot(quads=dortgenler)
         a.set_colors(stroke=_rgb(v['renk']))
         a.update()
+
+
+# ---------------------------------------------------------------- kapatma (1.26)
+# Kullanıcı kararı (29.11.2026, docs/kapatma.md): kapatılan alanın altı GERÇEKTEN silinir (PDF
+# karartması). Ölçüm (PyMuPDF 1.28.2): yalnız üstü örtülünce altındaki resim yazıyı aynen
+# taşıyordu; PDF_REDACT_IMAGE_PIXELS resmin o piksellerini siliyor (taranmış sayfada 12 ms,
+# +2,5 KB). Metin, kutuya %9 bile değen harfiyle siliniyor (harf kutusu kesişmesi): kenara
+# değen harf de gider, uyarı verilir. Tamamen örtülen çizim silinir, kısmen örtülen kalır
+# (kutunun dolgusu üstünü kapatır). Sayfanın açıklamaları (bağlantı, not) metin düzeltmedeki
+# gibi yerinde bırakılır.
+
+def _sayfaya_kapat(doc, pno, kutular, uyarilar):
+    no = pno + 1
+    page = doc[pno]
+    pr = page.rect
+    ters = page.derotation_matrix
+    alanlar = []
+    for m in kutular:
+        (bx, by), (sx, sy) = m['bas'], m['son']
+        ekran = fitz.Rect(pr.x0 + min(bx, sx) * pr.width, pr.y0 + min(by, sy) * pr.height,
+                          pr.x0 + max(bx, sx) * pr.width, pr.y0 + max(by, sy) * pr.height)
+        r = ekran * ters
+        r.normalize()
+        alanlar.append((r, m['renk']))
+    once = _parcalar(page, pno)
+    # Kutuya değen (biraz paylı) harf silinebilir; değmeyen her harf yerinde kalmalı.
+    payli = [fitz.Rect(r.x0 - 0.5, r.y0 - 0.5, r.x1 + 0.5, r.y1 + 0.5) for r, _ in alanlar]
+    korunan, tasan = [], []
+    for p in once:
+        for i, h in enumerate(p.harfler):
+            if h.sentetik or h.c.isspace():
+                continue
+            if any(h.k.intersects(r) for r in payli):
+                if not any(r.contains(h.k) for r, _ in alanlar):
+                    tasan.append((p, i))
+            else:
+                korunan.append((p, h))
+    annots = _annots_al(doc, page)
+    for r, renk in alanlar:
+        page.add_redact_annot(r, fill=_rgb(renk))
+    page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_PIXELS,
+                          graphics=fitz.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED,
+                          text=fitz.PDF_REDACT_TEXT_REMOVE)
+    if _annots_al(doc, page) != annots:
+        doc.xref_set_key(page.xref, 'Annots', annots if annots is not None else 'null')
+    page = doc.reload_page(page)
+    sonra = _parcalar(page, pno)
+    dizin = _harf_dizini(sonra)
+    for p, h in korunan:
+        if not _var_mi(dizin, h):
+            raise PdfHatasi(f'Sayfa {no}: “{_kisalt(p.metin)}” metni kapatmadan etkilendi. '
+                            'Diğer metinlere dokunmamak için PDF oluşturulmadı.', kod='denetim')
+    # Söz verilen silme: kutunun içinde ortası kalan harf olmamalı.
+    for q in sonra:
+        for h in q.harfler:
+            if not h.c.isspace() and any(r.contains(fitz.Point((h.k.x0 + h.k.x1) / 2, (h.k.y0 + h.k.y1) / 2))
+                                         for r, _ in alanlar):
+                raise PdfHatasi(f'Sayfa {no}: kapatılan alandaki yazı silinemedi; PDF oluşturulmadı.', kod='denetim')
+    if tasan:
+        sozcukler = list(dict.fromkeys(_sozcuk(p, i) for p, i in tasan))
+        liste = ', '.join(f'“{_kisalt(s, 25)}”' for s in sozcukler[:3]) + (' …' if len(sozcukler) > 3 else '')
+        uyarilar.append(f'Sayfa {no}: kapatılan alanın kenarına değen sözcükler bütünüyle silindi ({liste}); '
+                        'önizlemede denetleyin.')
+
+
+def _sozcuk(p, i):
+    """Parçanın i. harfini içeren sözcük (boşluğa kadar)."""
+    bas = son = i
+    while bas > 0 and not p.harfler[bas - 1].c.isspace():
+        bas -= 1
+    while son < len(p.harfler) - 1 and not p.harfler[son + 1].c.isspace():
+        son += 1
+    return ''.join(h.g for h in p.harfler[bas:son + 1])
 
 
 # ---------------------------------------------------------------- PDF birleştirme (1.24)

@@ -249,7 +249,7 @@ def test_bozuk_isaret_reddedilir(bozuk):
 
 def test_isaret_sinirlari():
     assert len(motor._dogrula_isaret([IYI_CIZGI] * motor.AZAMI_ISARET)) == motor.AZAMI_ISARET
-    with pytest.raises(motor.PdfHatasi, match='en fazla 300 çizgi ve vurgu'):
+    with pytest.raises(motor.PdfHatasi, match='en fazla 300 çizgi, vurgu ve kapatma'):
         motor._dogrula_isaret([IYI_CIZGI] * (motor.AZAMI_ISARET + 1))
     uzun = dict(IYI_CIZGI, tur='kalem', noktalar=[[i / 3000, 0.5] for i in range(motor.AZAMI_NOKTA + 1)])
     with pytest.raises(motor.PdfHatasi, match='kalem izi çok uzun'):

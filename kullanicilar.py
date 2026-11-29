@@ -79,6 +79,8 @@ _SEMA = [
     "ALTER TABLE kullanim_olayi ADD COLUMN IF NOT EXISTS cizgi INTEGER",
     # 1.24: birleştirilen dosya sayısı (kullanıcı kararı 29.11.2026).
     "ALTER TABLE kullanim_olayi ADD COLUMN IF NOT EXISTS dosya INTEGER",
+    # 1.26: kapatılan alan sayısı (kullanıcı kararı 29.11.2026).
+    "ALTER TABLE kullanim_olayi ADD COLUMN IF NOT EXISTS kapat INTEGER",
     # 1.9: hesap (ödeyen birim) ve aylık belge kotası (planlar.py, kota.py).
     # Hesap kullanıcıdan ayrı: ekip planında birden çok kullanıcı aynı hesaba bağlanır.
     """CREATE TABLE IF NOT EXISTS hesap (

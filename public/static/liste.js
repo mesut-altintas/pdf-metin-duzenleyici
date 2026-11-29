@@ -66,8 +66,10 @@
         beyaz: !!r.beyaz, kaynak: r.kaynak, ...(r.imza ? { imza: true } : {}),   // imza: 1.21
       })),
       // 1.23: vurgu (sürüklemenin başı ve sonu), düz çizgi ve kalem izi.
-      isaretler: Array.from((isaretler || new Map()).values()).map((m) => (m.tur === 'vurgu'
-        ? { tur: 'vurgu', sayfa: m.sayfa, bas: m.bas.slice(), son: m.son.slice(), renk: m.renk }
+      // 1.26: kapatma da iki noktalı kutu; `zemin` rengin kâğıttan alındığını söyler.
+      isaretler: Array.from((isaretler || new Map()).values()).map((m) => (m.tur === 'vurgu' || m.tur === 'kapat'
+        ? Object.assign({ tur: m.tur, sayfa: m.sayfa, bas: m.bas.slice(), son: m.son.slice(), renk: m.renk },
+          m.zemin ? { zemin: true } : {})
         : { tur: m.tur, sayfa: m.sayfa, noktalar: m.noktalar.map((n) => n.slice()), renk: m.renk, kalinlik: m.kalinlik })),
     };
   }
@@ -80,6 +82,10 @@
     if (!m || typeof m !== 'object' || !Number.isInteger(m.sayfa) || m.sayfa < 1
         || typeof m.renk !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(m.renk)) return false;
     if (m.tur === 'vurgu') return noktaMi(m.bas) && noktaMi(m.son);
+    if (m.tur === 'kapat') {
+      return noktaMi(m.bas) && noktaMi(m.son) && (m.zemin === undefined || typeof m.zemin === 'boolean')
+        && Math.min(Math.abs(m.bas[0] - m.son[0]), Math.abs(m.bas[1] - m.son[1])) >= 0.002;   // motor ile aynı
+    }
     if (m.tur !== 'cizgi' && m.tur !== 'kalem') return false;
     return Array.isArray(m.noktalar) && m.noktalar.length >= 2 && m.noktalar.length <= AZAMI_NOKTA
       && (m.tur === 'kalem' || m.noktalar.length === 2) && m.noktalar.every(noktaMi)
@@ -134,9 +140,9 @@
       return { hata: `Listede ${farkliKaynak} farklı resim var; en fazla ${AZAMI_RESIM} yüklenebilir.` };
     }
     const hamIsr = veri.isaretler === undefined ? [] : veri.isaretler;      // 1.23'ten önceki listelerde yok
-    if (!Array.isArray(hamIsr)) return { hata: 'Liste bozuk: çizgi ve vurgular okunamadı.' };
+    if (!Array.isArray(hamIsr)) return { hata: 'Liste bozuk: çizgi, vurgu ve kapatmalar okunamadı.' };
     if (hamIsr.length > AZAMI_ISARET) {
-      return { hata: `Listede ${hamIsr.length} çizgi ve vurgu var; en fazla ${AZAMI_ISARET} yüklenebilir.` };
+      return { hata: `Listede ${hamIsr.length} çizgi, vurgu ve kapatma var; en fazla ${AZAMI_ISARET} yüklenebilir.` };
     }
     if (ham.length === 0 && hamEk.length === 0 && hamPar.length === 0 && hamRes.length === 0 && hamIsr.length === 0) {
       return { hata: 'Listede değişiklik yok.' };
@@ -196,9 +202,10 @@
     let nokta = 0;
     for (let i = 0; i < hamIsr.length; i += 1) {
       const m = hamIsr[i];
-      if (!isaretGecerli(m)) return { hata: `Liste bozuk: ${i + 1}. çizgi ya da vurgu okunamadı.` };
-      if (m.tur === 'vurgu') {
-        isaretler.push({ tur: 'vurgu', sayfa: m.sayfa, bas: m.bas.slice(), son: m.son.slice(), renk: m.renk.toLowerCase() });
+      if (!isaretGecerli(m)) return { hata: `Liste bozuk: ${i + 1}. çizgi, vurgu ya da kapatma okunamadı.` };
+      if (m.tur === 'vurgu' || m.tur === 'kapat') {
+        isaretler.push(Object.assign({ tur: m.tur, sayfa: m.sayfa, bas: m.bas.slice(), son: m.son.slice(), renk: m.renk.toLowerCase() },
+          m.zemin ? { zemin: true } : {}));
       } else {
         nokta += m.noktalar.length;
         isaretler.push({ tur: m.tur, sayfa: m.sayfa, noktalar: m.noktalar.map((n) => n.slice()),
