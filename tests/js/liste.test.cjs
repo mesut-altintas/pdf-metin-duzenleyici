@@ -242,3 +242,21 @@ test('1.23: çizgi, kalem ve vurgu kaydedilir, geri okunur; bozuğu ve sınırı
     noktalar: Array.from({ length: 2000 }, (_, i) => [i / 2000, 0.5]) }));
   assert.match(L.dogrula(Object.assign({}, k, { isaretler: uzun })).hata, /çok uzun/);
 });
+
+test('1.26: kapatma listeye kaydedilir (zemin işaretiyle), çok ince kutu reddedilir', () => {
+  const isaretler = new Map([
+    ['i1', { tur: 'kapat', sayfa: 1, bas: [0.1, 0.2], son: [0.6, 0.25], renk: '#F3ECD9', zemin: true }],
+    ['i2', { tur: 'kapat', sayfa: 1, bas: [0.1, 0.4], son: [0.6, 0.45], renk: '#000000' }],
+  ]);
+  const k = L.olustur({ dosyaAdi: 'a.pdf', sayfaSayisi: 1, parcalar: new Map(), degisiklik: new Map(), isaretler });
+  const s = L.dogrula(JSON.parse(JSON.stringify(k)));
+  assert.ok(!s.hata, s.hata);
+  assert.deepEqual(s.isaretler, [
+    { tur: 'kapat', sayfa: 1, bas: [0.1, 0.2], son: [0.6, 0.25], renk: '#f3ecd9', zemin: true },
+    { tur: 'kapat', sayfa: 1, bas: [0.1, 0.4], son: [0.6, 0.45], renk: '#000000' },
+  ]);
+  for (const bozuk of [{ tur: 'kapat', sayfa: 1, bas: [0.1, 0.1], son: [0.1005, 0.5], renk: '#ffffff' },
+    { tur: 'kapat', sayfa: 1, bas: [0.1, 0.1], son: [0.5, 0.5], renk: '#ffffff', zemin: 'evet' }]) {
+    assert.match(L.dogrula(Object.assign({}, k, { isaretler: [bozuk] })).hata, /1\. çizgi, vurgu ya da kapatma okunamadı/);
+  }
+});
