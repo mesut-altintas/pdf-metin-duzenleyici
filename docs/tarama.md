@@ -23,9 +23,9 @@ Sayfalar ↑ ↓ ile sıralanır, ⟳ ile 90° döner, ✕ ile çıkar (taramada
    yazılmaz) → dört köşe ya da null.
 3. Kamerayla çekilen tek fotoğrafta köşe penceresi hemen açılır; galeriden seçilenler listede,
    sayfaya dokununca düzeltilir. Çapraz ya da çok küçük dörtgen (alan < %1) uygulanmaz.
-4. Tarayıcıda: köşeler merkeze %1,5 çekilir (kenar payı), perspektif düzeltme (homografi, çift
-   doğrusal örnekleme), uzun kenar en çok 1800 piksel; Belge / Siyah-beyaz işlenir; JPEG 0,85
-   (Siyah-beyaz PNG).
+4. Tarayıcıda: köşeler merkeze %1,5 çekilir (kenar payı), sayfanın en-boy oranı hesaplanır
+   (`kagitOrani`, 1.29), perspektif düzeltme (homografi, çift doğrusal örnekleme), uzun kenar en
+   çok 1800 piksel; Belge / Siyah-beyaz işlenir; JPEG 0,85 (Siyah-beyaz PNG).
 5. `/api/tarama`: görüntüler sırayla A4 sayfalara (`no_new_id`: aynı sayfalar aynı bayt).
 
 ## Ölçümler (29.11.2026)
@@ -55,6 +55,54 @@ parlaklık) + düzey ayarı (30 → 0, 235 → 255): mor ışıklı açık masad
 kırmızı yazı renkli kaldı. Sentetikte sayfa başına 1600–2000 pikselde Renkli 75–115 KB, Belge
 56–84 KB, Gri 46–70 KB, Siyah-beyaz (PNG) 10–17 KB. Gerçek fotoğraf daha büyük olur (ölçülmedi);
 4,4 MB sınırı ekranda toplamla denetlenir.
+
+## Sayfanın gerçek oranı (1.29, 01.12.2026)
+
+1.25–1.28'de çıktının ölçüsü fotoğraftaki kenarların uzunluğundan geliyordu. Eğik çekimde uzak kenar
+kısaldığı için sayfa yassı çıkıyordu (25°'de ortanca ~%13, en kötü ~%25). `kagitOrani` oranı
+perspektiften hesaplar (dikdörtgenin iki kenar yönü; Zhang & He). Hesabın bilmediği tek şey merceğin
+görüş açısı:
+
+- **Başlangıç 26 mm** (telefon ana kamerası, 35 mm eşdeğeri; odak fotoğrafın uzun kenarından).
+- Fotoğraf iki eksende eğikse görüş açısı **fotoğraftan tahmin edilir**: kenarlar dik çıksın
+  (`DIKLIK_PAYI`), 26 mm'den boşuna uzaklaşılmasın (`MERCEK_PAYI`); 49 adımlık arama, ~4 µs.
+- Tek eksende eğikse fotoğraf görüş açısını söylemez; 26 mm kalır.
+- Çözünürlük atılmaz: kenarlardan çıkan ölçü alt sınır, kısa kalan yön uzar. Kenarlardan çıkan
+  orandan en çok 2,5 kat uzaklaşılır (`ORAN_SINIRI`; kâğıt olmayan çarpık dörtgende hesap ×95'e gidiyordu).
+
+**Geometri ölçümü** (2000 poz × eğim × mercek; köşe hatası köşegenin %0,1–0,6'sı; kâğıt A4, Letter,
+fiş, kart, kare) — oran hatası, ortanca / %95:
+
+| | Eğim | Kenarlardan (eski) | Sabit 26 mm | Tahmin (kullanılan) | EXIF'ten gerçek mercek |
+|---|---|---|---|---|---|
+| Ana kamera 23–30 mm | 10° | 3,8 / 8,3 | 0,4 / 2,1 | 0,4 / 2,1 | 0,4 / 2,1 |
+| | 25° | 12,5 / 23,9 | 0,9 / 3,4 | **0,7 / 3,3** | 0,5 / 2,8 |
+| | 40° | 26,4 / 44,9 | 1,7 / 5,4 | **1,0 / 5,6** | 0,6 / 3,6 |
+| Çok geniş 13 mm | 25° | 15,6 / 33,4 | 15,6 / 22,3 | **3,3 / 19,6** | 0,4 / 2,5 |
+| Tele 50–77 mm | 25° | 9,6 / 16,4 | 5,6 / 8,7 | **5,1 / 8,6** | 0,8 / 5,0 |
+| Ana kamera, galeride kırpılmış | 25° | 12,7 / 23,4 | 2,4 / 7,6 | **2,3 / 7,3** | 2,3 / 7,6 |
+
+Salt fotoğraftan mercek (Zhang'ın kapalı formülü, başlangıç değeri olmadan) tek eksende eğimde
+kararsız: 25°'de %95 4,8–9,4. EXIF okumak çok geniş ve tele merceği de düzeltirdi; ana kamerada farkı
+küçük, WhatsApp'tan gelen fotoğrafta EXIF yok, okuyucu ayrı kod ister — yapılmadı.
+
+**Ayrı sette, uygulamanın kendi koduyla** (kural kesinleştikten sonra üretilen 180 taklit fotoğraf:
+gerçek `koseleri_bul`, gerçek `tarama.js`; ana kamera, 150 fotoğraf) — ortanca / en kötü:
+
+| Eğim | 0° | 8° | 15° | 25° | 35° | 45° |
+|---|---|---|---|---|---|---|
+| Eski | 0,1 / 2,1 | 4,2 / 7,9 | 4,9 / 14,9 | 14,2 / 25,2 | 18,4 / 42,7 | 40,2 / 59,0 |
+| Yeni | 0,1 / 1,1 | 0,1 / 0,8 | 0,3 / 0,8 | 0,3 / 5,2 | 0,4 / 2,7 | 1,0 / 4,5 |
+
+Aynı sette yazı okuma (143 sayfa; harf hatası ortanca): 0° 1,8 → 2,7, 8° 0,0 → 0,2, 15° 1,2 → 1,0,
+25° 3,8 → 2,9, 35° 7,6 → 3,4, 45° 20,9 → 15,7. Tek tek bakınca 24 sayfa 2 puandan fazla iyileşti, 8'i
+kötüleşti (0–15°'de ölçü birkaç piksel değişiyor, iki yöne 2 ↔ 5 sayfa: tanıyıcının gürültüsü);
+yanlış çevrilen sayfa yok. Süre 27 → 29 ms (bu Mac); dosya 25°'de
+~%10, 45°'de ~%27 büyür (1.28'de eksik kalan pikseller). Gerçek telefon fotoğrafında **cetvelle
+ölçülmedi**; mercek bükülmesi (distorsiyon) hesaba katılmaz.
+
+Sınırlar: kâğıdın bir köşesi karenin dışında kalmışsa (kullanıcı köşeyi kenara dayarsa) oran tepeden
+çekimde eskisinden biraz kötü olabilir (ortanca 0,8 → 2,3), eğik çekimde yine çok daha iyidir.
 
 ## Sınırlar
 

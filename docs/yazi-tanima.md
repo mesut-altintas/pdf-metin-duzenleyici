@@ -103,9 +103,9 @@ Yoğun 16 sayfa (4,4 MB sınırı) editörde 110 dpi'de kalıyor; sayfa sayısı
 - **İletinin yeri**: `#ocr-durum`, sayfaların üstünde. 1.27'de yan paneldeydi; panel telefonda kapalı durduğu
   için ileti telefonda **hiç görünmüyordu**, Önizle'ye basınca da siliniyordu.
 
-Bilerek bırakılan (ölçüldü, karar bekliyor): 25° eğik çekimde sayfa ~%20 yassı (`ciktiBoyutu` perspektif
-kısalmasını geri almıyor, 1.25'ten beri); fotoğraf 2000 piksele küçültülüyor (4032 px kaynak + 3000 px çıktı
-birlikte uzak ve hafif bulanık çekimlerin çoğunda daha iyi okudu; telefondaki hız ve dosya boyutu ölçülmedi).
+Eğik çekimde sayfanın yassı çıkması 1.29'da düzeltildi (`docs/tarama.md`). Bilerek bırakılan (ölçüldü,
+karar bekliyor): fotoğraf 2000 piksele küçültülüyor (4032 px kaynak + 3000 px çıktı birlikte uzak ve hafif
+bulanık çekimlerin çoğunda daha iyi okudu; telefondaki hız ve dosya boyutu ölçülmedi).
 
 ## Bilinen sınırlar
 
