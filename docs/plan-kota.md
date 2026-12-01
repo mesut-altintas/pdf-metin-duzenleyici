@@ -61,7 +61,9 @@ Bilerek açık: "Düzenleyicide aç" birleşen PDF'i tarayıcıya gönderir (dü
 `/api/uret`'e geri yollamak zorunda). Tarayıcının geliştirici araçlarını bilen biri bu
 dosyayı saklayabilir; birleştirme bu yoldan belge hakkına sayılmadan alınmış olur.
 
-Tarama (1.25, `/api/tarama`) aynı kuralla: `_belge_gonder` ortak (`docs/tarama.md`).
+Tarama (1.25, `/api/tarama`) aynı kuralla: `_belge_gonder` ortak (`docs/tarama.md`). Sayfa döndürme (1.28,
+`/api/dondur`) hiç sayılmaz (`amac` hep 'ac'): çevrilen belge düzenlenip indirilince sayılır; aynı belge aynı
+dönüşle aynı baytları verdiği için yeniden çevrilip indirilince ikinci kez sayılmaz.
 
 ## Bilinen dar pencere
 

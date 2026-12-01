@@ -50,6 +50,32 @@ def test_editor_betik_sirasi(istemci):
     assert sira == sorted(sira)
 
 
+def test_durum_iletisi_telefonda_kapali_panelin_disinda(istemci):
+    """1.28: ileti ve "Sayfayı döndür" sayfaların üstünde. 1.27'de yan paneldeydi; panel telefonda kapalı
+    durduğu için ileti telefonda hiç görünmüyordu (tarayıcıda ölçüldü)."""
+    _giris(istemci)
+    sayfa = istemci.get('/').get_data(as_text=True)
+    assert sayfa.index('id="ocr-durum"') < sayfa.index('id="sayfalar"') < sayfa.index('id="yan"')
+    js = (KOK / 'public' / 'static' / 'editor.js').read_text()
+    govde = js[js.index('function ocrDurum('):]
+    assert "$('#ocr-durum')" in govde[:govde.index('\n  }\n')]
+
+
+def test_editor_taramada_kendisi_cevirir_baska_pdfte_sorar():
+    """Kullanıcı kararı (30.11.2026). Davranış tarayıcıda denendi; burada bağlantının kopmadığı aranır."""
+    js = (KOK / 'public' / 'static' / 'editor.js').read_text()
+    tarama = js[js.index('async function taramaGonder('):]
+    assert '{ tarama: true }' in tarama[:tarama.index('\n  }\n')] and js.count('{ tarama: true }') == 1
+    tani = js[js.index('async function yaziTanimaBaslat('):]
+    tani = tani[:tani.index('\n  }\n')]
+    assert 'secenek.tarama && !toplamDegisiklik()' in tani and 'yanSayfaSor(yan' in tani
+    sayfa = js[js.index('async function sayfaTani('):]
+    sayfa = sayfa[:sayfa.index('\n  }\n')]
+    assert sayfa.index('Tarama.belge(') < sayfa.index('Yazi.cizgileriSil(') < sayfa.index('isci.recognize(')
+    assert sayfa.index('Yazi.yonSec(denemeler)') < sayfa.index('Yazi.satirlar(')       # yan sayfanın satırı çizilmez
+    assert '{ dondu: n, sayilan: secenek.sayilan, vazgec:' in js                          # yeniden açılışta tarama: true yok
+
+
 def test_yazi_tanima_kullanimda_gorunur(vt_db):
     """Kullanıcı kararı (30.11.2026): Yönetim > Kullanım'da tanınan sayfa sayısı; yazının kendisi gelmez."""
     import app as uygulama

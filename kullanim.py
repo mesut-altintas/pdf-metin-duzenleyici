@@ -34,6 +34,7 @@ TURLER = {
     'birlestirildi': 'PDF birleştirdi',
     'tarandi': 'Kamerayla taradı',
     'yazi_tanindi': 'Yazı tanıdı',
+    'donduruldu': 'Sayfa döndürdü',
 }
 # Tarayıcının bildirdiği olaylar (indirme, paylaşma, liste sunucuya uğramaz).
 ISTEMCI_TURLERI = ('indirildi', 'paylasildi', 'buyuk_dosya', 'liste_kaydedildi', 'liste_yuklendi',

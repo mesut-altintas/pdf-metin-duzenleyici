@@ -156,7 +156,9 @@
   }));
   birak.addEventListener('drop', (e) => dosyalariAl(e.dataTransfer.files));
 
-  async function dosyaAc(f) {
+  // secenek (1.28): tarama — belge az önce "Kâğıt belge tara"dan çıktı (yan sayfa kendiliğinden çevrilir);
+  // dondu — bu açılışta dik çevrilmiş sayfa sayısı.
+  async function dosyaAc(f, secenek = {}) {
     if (!/\.pdf$/i.test(f.name) && f.type !== 'application/pdf') {
       durum(yukleDurum, 'Yalnız PDF dosyası seçilebilir.', true);
       return;
@@ -172,6 +174,7 @@
       const fd = new FormData();
       fd.append('pdf', f, f.name);
       const j = await (await istek('/api/analiz', fd)).json();
+      if (secenek.vazgec && secenek.vazgec()) return false;
       dosya = f;
       eklemeler = new Map();
       resimler = new Map();
@@ -198,7 +201,8 @@
       ciz(j);
       kotaGoster(j.kota);
       durum(yukleDurum, '');
-      yaziTanimaBaslat(j);                   // taranmış sayfa varsa (1.27)
+      yaziTanimaBaslat(j, secenek);          // taranmış sayfa varsa (1.27)
+      return true;
     } catch (e) {
       durum(yukleDurum, e.message, true);
     } finally {
@@ -710,7 +714,7 @@
         return;
       }
       durum(d, '');
-      await dosyaAc(new File([blob], ad, { type: 'application/pdf' }));
+      await dosyaAc(new File([blob], ad, { type: 'application/pdf' }), { tarama: true });
       // Açılamadıysa (hata yükleme kutusunda) sayfalar durur, yeniden denenebilir.
       if (!$('#calisma').hidden) {
         taranan.forEach(taramayiBirak);
@@ -738,7 +742,7 @@
     sayfaPikselleri.clear();                  // kapatmanın zemin rengi (1.26)
     ocrSatirlari.clear();                     // tanınan satırlar (1.27); yenisi yaziTanimaBaslat'ta
     ocrNesil += 1;
-    let duzenlenebilir = 0;
+    ocrDurum('');
     const fontlar = new Map();
 
     j.sayfalar.forEach((s) => {
@@ -774,7 +778,6 @@
         b.style.width = `${(p.k[2] - p.k[0]) * 100}%`;
         b.style.height = `${(p.k[3] - p.k[1]) * 100}%`;
         b.title = p.duzenlenebilir ? p.t : `${p.t}\n(${p.neden})`;
-        if (p.duzenlenebilir) duzenlenebilir += 1;
         ic.appendChild(b);
       });
 
@@ -805,14 +808,7 @@
     $('#ara').value = '';
     araGuncelle();
     listeGuncelle();
-    const uy = $('#uyarilar');
-    if (!duzenlenebilir) {
-      uy.hidden = false;
-      uy.className = 'uyari';
-      uy.textContent = 'Bu PDF\'te değiştirilebilir metin bulunamadı. Belge taranmış (resim) olabilir; resimdeki yazı bu araçla değiştirilemez.';
-    } else {
-      uy.hidden = true;
-    }
+    $('#uyarilar').hidden = true;             // değiştirilebilir metin yoksa durumu #ocr-durum söyler
     window.scrollTo(0, 0);
   }
 
@@ -3443,6 +3439,9 @@
   // PDF'e metin katmanı eklenmez; Kullanım'da "yazı tanındı" sayfa sayısıyla. Tanınan satıra tıklayınca
   // değiştirilir: eskisi zemin rengiyle kapatılır (1.26 kapatma), yenisi aynı yere, aynı enle yazılır.
   // Ölçüm: sunucunun çizdiği 110 dpi sayfa, beyazlatılıp 2 kat büyütülünce Türkçe yazı %0,8 hatayla.
+  // 1.28: tanımadan önce tablo çizgileri silinir (yalnız tanınan kopyada); az şey okunduysa öbür yönler
+  // denenir. Yan ya da baş aşağı sayfa: "Kâğıt belge tara"dan gelen belgede kendiliğinden dik çevrilir,
+  // başka PDF'te sorulur (kullanıcı kararı, 30.11.2026). Çevirme sunucuda (/api/dondur), belge yeniden açılır.
   const OCR_YOLU = new URL('ocr/', document.querySelector('script[src*="yazi.js"]').src).href;
   const OCR_BUYUTME = 2;
   let ocrNesil = 0;                          // yeni belge açılınca süren tanıma bırakılır
@@ -3464,7 +3463,7 @@
   }
 
   function ocrDurum(metin, hata = false) {
-    const uy = $('#uyarilar');
+    const uy = $('#ocr-durum');
     uy.hidden = !metin;
     uy.className = hata ? 'uyari hata' : 'uyari';
     uy.textContent = metin || '';
@@ -3483,14 +3482,95 @@
   }
   const OCR_FONT = { tur: 'standart', ad: 'helv', bayrak: 0 };
 
-  async function yaziTanimaBaslat(j) {
+  // Aynı metin aynı boyda, tam siyah basılsa sayfa görüntüsünde kaç piksel kaplar (Yazi.metinRengi).
+  function kaplamaOlc(metin, font, boyPx) {
+    const f = cssFont(font);
+    const stil = `${f.egik ? 'italic ' : ''}${f.kalin ? 'bold ' : ''}${boyPx}px ${f.aile}`;
+    olcumTuvali.font = stil;
+    const en = Math.min(4000, Math.ceil(olcumTuvali.measureText(metin).width + boyPx));
+    const boy = Math.ceil(boyPx * 2);
+    if (!(en > 0 && boy > 0)) return 0;
+    const c = Object.assign(document.createElement('canvas'), { width: en, height: boy }).getContext('2d', { willReadFrequently: true });
+    c.font = stil;
+    c.fillText(metin, boyPx / 2, boyPx * 1.4);
+    const v = c.getImageData(0, 0, en, boy).data;
+    let t = 0;
+    for (let i = 3; i < v.length; i += 4) t += v[i];
+    return t / 255;
+  }
+
+  // Sunucuda çevirir, dönen PDF'i yeniden açar. donusler: {sayfa no: saat yönünde derece}
+  async function sayfalariDondur(donusler, secenek) {
+    const n = Object.keys(donusler).length;
+    const nesil = ocrNesil;
+    const f = dosya;
+    ocrDurum(n > 1 ? `${n} sayfa dik çevriliyor…` : 'Sayfa dik çevriliyor…');
+    try {
+      const fd = new FormData();
+      fd.append('pdf', f, f.name);
+      fd.append('donusler', JSON.stringify(donusler));
+      const blob = await (await istek('/api/dondur', fd)).blob();
+      // Çevrilirken başka belge açıldıysa bırakılır; kendiliğinden çevirmede kullanıcı bir değişikliğe
+      // başladıysa belge yeniden açılmaz (değişiklik silinirdi), sorulur.
+      const basladi = () => !secenek.onayli && (toplamDegisiklik() > 0 || !!document.querySelector('dialog[open]'));
+      if (nesil !== ocrNesil) return;
+      const acildi = !basladi() && await dosyaAc(new File([blob], f.name, { type: 'application/pdf' }),
+        { dondu: n, sayilan: secenek.sayilan, vazgec: () => nesil !== ocrNesil || basladi() });
+      if (acildi || nesil !== ocrNesil) return;
+      if (basladi()) yanSayfaSor(donusler, secenek);
+      else ocrDurum($('#yukle-durum').textContent || 'Sayfa çevrilemedi.', true);
+    } catch (e) {
+      if (nesil === ocrNesil) ocrDurum(`Sayfa çevrilemedi (${e.message}).`, true);
+    }
+  }
+
+  // "Sayfa 2, 5 yan duruyor" + düğme. Çevirmek belgeyi yeniden açar: değişiklik varsa sorulur.
+  // ek: öbür sayfalar için söylenecekler (okumaIletisi); sayilan: Kullanım'a bildirilmiş tanınan sayfa.
+  function yanSayfaSor(donusler, { ek, sayilan }) {
+    const nolar = Object.keys(donusler);
+    ocrDurum(`Sayfa ${nolar.join(', ')} yan ya da baş aşağı duruyor; yazısı bu yüzden okunmadı. `
+      + `Çevrilirse indirilen PDF'te de dik çıkar.${ek ? ` ${ek}` : ''}`);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'dugme ikincil yon-dugme';
+    b.id = 'yan-dondur';
+    b.textContent = nolar.length > 1 ? `${nolar.length} sayfayı döndür` : 'Sayfayı döndür';
+    b.addEventListener('click', () => {
+      if (toplamDegisiklik() && !window.confirm('Belge yeniden açılacak; yaptığınız değişiklikler kaybolacak. Çevrilsin mi?')) return;
+      b.disabled = true;
+      sayfalariDondur(donusler, { onayli: true, ek, sayilan });
+    });
+    $('#ocr-durum').appendChild(b);
+  }
+
+  // Okunan, çoğu okunamayan, okunamayan ve yazı bulunmayan sayfalar için cümleler (yan duranlar dışında).
+  // sonuclar: [{no, satir, durum}]; tek: belge bir taranmış sayfa (numara yazılmaz).
+  function okumaIletisi(sonuclar, tek) {
+    const ileti = [];
+    const satirSayisi = sonuclar.reduce((t, s) => t + s.satir, 0);
+    const nolar = (d) => sonuclar.filter((s) => s.durum === d).map((s) => s.no);
+    if (satirSayisi) {
+      ileti.push(`Taranmış ${sonuclar.filter((s) => s.satir).length} sayfada ${satirSayisi} satır tanındı; değiştirmek için satıra ${dokunmatik ? 'dokunun' : 'tıklayın'} (asıl yazı tipi korunamaz).`);
+    }
+    const de = (liste, ne) => { if (liste.length) ileti.push(tek ? `${ne[0].toLocaleUpperCase('tr')}${ne.slice(1)}` : `Sayfa ${liste.join(', ')}: ${ne}`); };
+    de(nolar('eksik'), 'yazının çoğu okunamadı.');
+    de(nolar('okunamadi'), 'yazı okunamadı.');
+    de(nolar('bos'), 'yazı bulunamadı.');
+    if (sonuclar.some((s) => s.durum === 'eksik' || s.durum === 'okunamadi')) {
+      ileti.push('Kâğıttan çektiyseniz daha yakından, net ve gölgesiz yeniden çekin; ya da "Kapat" ve "Metin ekle" ile düzeltin.');
+    }
+    return ileti.join(' ');
+  }
+
+  async function yaziTanimaBaslat(j, secenek) {
     const sayfalar = j.sayfalar.filter((s) => !s.parcalar.some((p) => p.duzenlenebilir)).map((s) => s.no);
     if (!sayfalar.length) return;
     const nesil = ocrNesil;
     const gecerli = () => nesil === ocrNesil;
-    ocrDurum(`Taranmış ${sayfalar.length > 1 ? 'sayfalardaki' : 'sayfadaki'} yazı tanınıyor… (ilk seferde yazı tanıma dosyaları iner)`);
+    ocrDurum(`Taranmış ${sayfalar.length > 1 ? 'sayfalardaki' : 'sayfadaki'} yazı tanınıyor… (ilk seferde dosyaları iner)`);
     let isci = null;
-    let satirSayisi = 0;
+    const yan = {};                           // sayfa no → dik çevirmek için gereken dönüş
+    const sonuclar = [];                      // öbür sayfalar: {no, satir, durum}
     try {
       await tesseractYukle();
       isci = await Tesseract.createWorker('tur', 1, {
@@ -3500,13 +3580,26 @@
         if (!gecerli()) return;
         ocrDurum(sayfalar.length > 1 ? `Taranmış sayfalardaki yazı tanınıyor… ${i + 1} / ${sayfalar.length} sayfa`
           : 'Taranmış sayfadaki yazı tanınıyor…');
-        satirSayisi += await sayfaTani(isci, sayfalar[i], gecerli);
+        const s = await sayfaTani(isci, sayfalar[i], gecerli);
+        if (s.don) yan[sayfalar[i]] = s.don;
+        else sonuclar.push({ no: sayfalar[i], satir: s.satir, durum: s.durum });
       }
       if (!gecerli()) return;
-      olayBildir('yazi_tanindi', { sayfa: sayfalar.length });
-      ocrDurum(satirSayisi
-        ? `Taranmış ${sayfalar.length} sayfada ${satirSayisi} satır tanındı. Değiştirmek istediğiniz satıra tıklayın: eski yazı zemin rengiyle kapatılır, yenisi aynı yere yazılır (asıl yazı tipi korunamaz).`
-        : 'Taranmış sayfada tanınacak yazı bulunamadı. "Kapat" ve "Metin ekle" ile düzeltebilirsiniz.');
+      const yanSayisi = Object.keys(yan).length;
+      const ek = okumaIletisi(sonuclar, sayfalar.length === 1);
+      const taninan = sonuclar.filter((s) => s.satir).length;
+      // Taramadan gelen belge kendiliğinden çevrilir; kullanıcı bu arada bir şeye başladıysa ya da belge
+      // bir kez çevrildiyse sorulur.
+      if (yanSayisi && secenek.tarama && !toplamDegisiklik() && !document.querySelector('dialog[open]')) {
+        isci.terminate();                      // yeniden açılan belge kendi tanıyıcısını kurar
+        isci = null;
+        await sayfalariDondur(yan, { ek, sayilan: 0 });
+        return;
+      }
+      const yeni = taninan - (secenek.sayilan || 0);        // sorulup çevrildiyse öncekiler yeniden sayılmaz
+      if (yeni > 0) olayBildir('yazi_tanindi', { sayfa: yeni });
+      if (yanSayisi) { yanSayfaSor(yan, { ek, sayilan: taninan }); return; }
+      ocrDurum(`${secenek.dondu ? `Yan duran ${secenek.dondu > 1 ? `${secenek.dondu} sayfa` : 'sayfa'} dik çevrildi. ` : ''}${ek}`);
     } catch (e) {
       if (gecerli()) ocrDurum(`Yazı tanınamadı (${e && e.message ? e.message : 'bilinmeyen hata'}). "Kapat" ve "Metin ekle" ile düzeltebilirsiniz.`, true);
     } finally {
@@ -3515,11 +3608,14 @@
   }
 
   // Bir sayfanın görüntüsü: beyazlatılıp (Belge; ışık dengesizliği tanımayı bozuyordu) büyütülür, tanınır,
-  // satırlar tıklanabilir olur. → tanınan satır sayısı
+  // satırlar tıklanabilir olur. → {satir: tıklanabilir satır, don: sayfa yansa dik çevirecek dönüş,
+  // durum: tamam | eksik (çoğu okunamadı) | okunamadi | bos (yazı yok)}. Yan sayfanın satırı çizilmez
+  // (yanlış yönde okunan anlamsızdır).
   async function sayfaTani(isci, no, gecerli) {
     const ic = document.querySelector(`.sayfa-ic[data-no="${no}"]`);
     const img = ic && ic.querySelector('img');
-    if (!img) return 0;
+    const bos = { satir: 0, don: 0, durum: 'okunamadi' };
+    if (!img) return bos;
     await resmiBekle(img);
     const en = img.naturalWidth * OCR_BUYUTME;
     const boy = img.naturalHeight * OCR_BUYUTME;
@@ -3529,9 +3625,24 @@
     ctx.drawImage(img, 0, 0, en, boy);
     const v = ctx.getImageData(0, 0, en, boy);
     Tarama.belge(v.data, en, boy);
+    Yazi.cizgileriSil(v.data, en, boy);
     ctx.putImageData(v, 0, 0);
     const { data } = await isci.recognize(c, {}, { blocks: true });
-    if (!gecerli()) return 0;
+    if (!gecerli()) return bos;
+    const ilk = Yazi.okunan(data.blocks);
+    const denemeler = [{ don: 0, saglam: ilk.saglam }];
+    // Baş aşağı sayfa en ucuzu (aynı ölçü), sonra iki yan. Biri yeterince okununca durulur.
+    for (const don of [180, 90, 270]) {
+      if (Yazi.yonYeter(denemeler)) break;
+      const d = Yazi.dondur(v.data, en, boy, don);
+      const t = Object.assign(document.createElement('canvas'), { width: d.en, height: d.boy });
+      t.getContext('2d').putImageData(new ImageData(d.v, d.en, d.boy), 0, 0);
+      const s = await isci.recognize(t, {}, { blocks: true });
+      if (!gecerli()) return bos;
+      denemeler.push({ don, saglam: Yazi.okunan(s.data.blocks).saglam });
+    }
+    const don = Yazi.yonSec(denemeler);
+    if (don) return { satir: 0, don, durum: 'yan' };
     const g = sayfaGoruntusu(no);
     const { w: wPt, h: hPt } = sayfaOlcusu(no);
     const satirlar = Yazi.satirlar(data.blocks, en, boy);
@@ -3539,10 +3650,10 @@
       ocrSayac += 1;
       const id = `o${ocrSayac}`;
       const kutuPx = g ? [s.k[0] * g.en, s.k[1] * g.boy, s.k[2] * g.en, s.k[3] * g.boy] : null;
+      const boyut = Yazi.boyutTahmini((s.k[2] - s.k[0]) * wPt, birimEn(s.t, OCR_FONT), (s.k[3] - s.k[1]) * hPt);
       const st = {
-        id, sayfa: no, t: s.t, k: s.k, taban: s.taban,
-        boyut: Yazi.boyutTahmini((s.k[2] - s.k[0]) * wPt, birimEn(s.t, OCR_FONT), (s.k[3] - s.k[1]) * hPt),
-        renk: g ? Yazi.metinRengi(g.veri, g.en, g.boy, kutuPx) : '#000000',
+        id, sayfa: no, t: s.t, k: s.k, taban: s.taban, boyut,
+        renk: g ? Yazi.metinRengi(g.veri, g.en, g.boy, kutuPx, kaplamaOlc(s.t, OCR_FONT, (boyut * g.en) / wPt)) : '#000000',
         zemin: g ? Isaret.zeminRengi(g.veri, g.en, g.boy, kutuPx) : '#ffffff',
       };
       ocrSatirlari.set(id, st);
@@ -3558,7 +3669,8 @@
       ic.appendChild(b);
     }
     listeGuncelle();
-    return satirlar.length;
+    const sonuc = !ilk.toplam ? 'bos' : !satirlar.length ? 'okunamadi' : Yazi.coguOkunamadi(ilk) ? 'eksik' : 'tamam';
+    return { satir: satirlar.length, don: 0, durum: sonuc };
   }
 
   function ocrPenceresi(id) {

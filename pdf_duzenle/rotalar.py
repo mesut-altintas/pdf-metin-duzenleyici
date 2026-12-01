@@ -411,6 +411,37 @@ def _toplam(*listeler):
     return sum(sayilar) if sayilar else None
 
 
+@pdf_bp.route('/api/dondur', methods=['POST'])
+@login_required
+def dondur_():
+    """1.28: yan duran taranmış sayfaları dik çevirir; tarayıcı dönen PDF'i yeniden açar. Belge hakkından
+    sayılmaz (düzenlenip indirilince o belge sayılır; 'ac' ile aynı kural)."""
+    bas = time.monotonic()
+    veri = sonuc = None
+    donusler = {}
+
+    def olc(**ek):
+        _olcum('donduruldu', bas, sonuc or veri, sayfa=len(donusler) or None, **ek)
+
+    try:
+        ad, veri = _pdf_oku()
+        donusler = json.loads(request.form.get('donusler') or '{}')
+        if not isinstance(donusler, dict):
+            donusler = {}
+        sonuc = motor.dondur(veri, donusler)
+    except motor.PdfHatasi as e:
+        olc(basarili=False, hata=e.kod)
+        return _hata(str(e))
+    except ValueError:
+        olc(basarili=False, hata='liste')
+        return _hata('Döndürülecek sayfa listesi okunamadı.')
+    except Exception:
+        log.exception('döndürme başarısız')
+        olc(basarili=False, hata='beklenmeyen')
+        return _hata('Sayfa döndürülemedi. Beklenmeyen bir hata oldu.', 500)
+    return _belge_gonder(sonuc, 'ac', ad, [], olc)
+
+
 @pdf_bp.route('/api/olay', methods=['POST'])
 @login_required
 def olay():

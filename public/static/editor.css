@@ -712,6 +712,7 @@ a.dugme { display: inline-block; text-decoration: none; }
 /* Tanınan satır tıklanabilir (önizlemenin üstünde); değiştirilince eskisi örtülür, yenisi yazılır. */
 .parca.ocr { z-index: 2; }
 .ocr-ortu { position: absolute; pointer-events: none; z-index: 1; }
+.yon-dugme { display: block; margin-top: 8px; }
 .ocr-yazi {
   position: absolute; white-space: pre; line-height: 1.2; pointer-events: none; z-index: 1;
   transform: translateY(-0.95em);

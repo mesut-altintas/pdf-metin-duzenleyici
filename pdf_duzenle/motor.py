@@ -1890,6 +1890,28 @@ def birlestir(dosyalar):
     return hedef.tobytes(garbage=3, deflate=True, no_new_id=True), toplam, uyarilar
 
 
+def dondur(veri, donusler):
+    """1.28: yan ya da baş aşağı taranmış sayfaları dik çevirir. donusler: {sayfa no: saat yönünde 90 | 180 | 270}.
+    Yalnız sayfanın dönüş bilgisi değişir, içerik yeniden yazılmaz. Aynı belge aynı dönüşlerle aynı baytları
+    verir (`no_new_id`): belge hakkında bir kez sayılır."""
+    if not isinstance(donusler, dict) or not donusler:
+        raise PdfHatasi('Döndürülecek sayfa gelmedi.', kod='liste')
+    doc = _ac(veri)
+    plan = {}
+    for no, aci in donusler.items():
+        if not re.fullmatch(r'[1-9]\d{0,3}', str(no)) or int(no) > doc.page_count \
+                or type(aci) is not int or aci not in (90, 180, 270):
+            raise PdfHatasi('Döndürülecek sayfa listesi geçersiz.', kod='liste')
+        plan[int(no)] = aci
+    # Sayfa döndürme "assemble" iznidir; değiştirme izni de yeter (PDF 1.7, tablo 22).
+    if not (doc.permissions & (fitz.PDF_PERM_MODIFY | fitz.PDF_PERM_ASSEMBLE)):
+        raise PdfHatasi('Bu PDF\'in sahibi sayfaların döndürülmesine izin vermiyor.', kod='izin')
+    for no, aci in sorted(plan.items()):
+        page = doc[no - 1]
+        page.set_rotation((page.rotation + aci) % 360)
+    return doc.tobytes(garbage=1, deflate=True, encryption=fitz.PDF_ENCRYPT_KEEP, no_new_id=True)
+
+
 # ---------------------------------------------------------------- paragraf düzenleme
 # Paragraf: aynı bloktaki (ortalı paragrafta ardışık bloklardaki) en az iki
 # yatay satır. Yeni metin sözcük sözcük, paragrafın genişliğine yeniden dizilir;
