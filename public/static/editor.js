@@ -438,8 +438,9 @@
     const c = tuval(t.en, t.boy);
     const ctx = c.getContext('2d');
     ctx.drawImage(img, 0, 0);
-    const k = Tarama.icerAl(t.koseler.map(([x, y]) => [x * t.en, y * t.boy]));
-    const { en, boy } = Tarama.ciktiBoyutu(k, TARAMA_CIKTI);
+    const kose = t.koseler.map(([x, y]) => [x * t.en, y * t.boy]);
+    const k = Tarama.icerAl(kose);
+    const { en, boy } = Tarama.ciktiBoyutu(k, TARAMA_CIKTI, Tarama.kagitOrani(kose, t.en, t.boy));
     const v = Tarama.duzlestir(ctx.getImageData(0, 0, t.en, t.boy).data, t.en, t.boy, k, en, boy);
     const mod = taramaModu;
     if (mod === 'belge') Tarama.belge(v, en, boy);

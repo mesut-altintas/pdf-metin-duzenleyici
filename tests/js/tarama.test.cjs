@@ -39,6 +39,84 @@ test('çıktı ölçüsü karşılıklı kenarların uzunundan, uzun kenar sın�
   assert.deepEqual(T.ciktiBoyutu([[0, 0], [1000, 0], [1200, 4000], [0, 4000]], 1800), { en: 539, boy: 1800 });
 });
 
+/* Kağıdı (mm) iğne deliği kamerayla çeker: `rx` yatay, `ry` dik eksende eğim (derece), `mm` 35 mm eşdeğeri odak,
+ * `kay` kâğıdın ortasının karedeki kayması (oran). Fotoğraf piksellerinde dört köşe. Beklenen değer kâğıdın
+ * kendi ölçüsünden gelir, koddaki formülden değil. */
+function cek(en, boy, { rx = 0, ry = 0, mm = 26, kay = [0, 0], ken = 1500, kboy = 2000, uzaklik = 420 }) {
+  const f = (mm / 43.2666) * Math.hypot(ken, kboy);
+  const [a, b] = [(rx * Math.PI) / 180, (ry * Math.PI) / 180];
+  return [[-en, -boy], [en, -boy], [en, boy], [-en, boy]].map(([x, y]) => {
+    let [X, Y, Z] = [x / 2, y / 2, 0];
+    [Y, Z] = [Y * Math.cos(a) - Z * Math.sin(a), Y * Math.sin(a) + Z * Math.cos(a)];
+    [X, Z] = [X * Math.cos(b) + Z * Math.sin(b), -X * Math.sin(b) + Z * Math.cos(b)];
+    Z += uzaklik;
+    X += (kay[0] * ken * uzaklik) / f;
+    Y += (kay[1] * kboy * uzaklik) / f;
+    return [(f * X) / Z + ken / 2, (f * Y) / Z + kboy / 2];
+  });
+}
+const kenarOrani = (k) => { const c = T.ciktiBoyutu(k, 1e6); return c.en / c.boy; };
+const yuzde = (oran, gercek) => Math.abs(Math.log(oran / gercek)) * 100;
+
+test('kâğıt oranı: ana kamerayla eğik çekimde gerçek ölçü (kenarlardan çıkan yassı)', () => {
+  for (const [en, boy] of [[210, 297], [297, 210], [80, 200], [86, 54]]) {
+    for (const poz of [{ rx: 25 }, { rx: -25 }, { ry: 25 }, { ry: 12, rx: 20 }, { rx: 25, ry: -10, kay: [0.06, -0.05] }]) {
+      const k = cek(en, boy, poz);
+      assert.ok(yuzde(T.kagitOrani(k, 1500, 2000), en / boy) < 0.5, `${en}×${boy} ${JSON.stringify(poz)}`);
+    }
+  }
+  assert.ok(yuzde(kenarOrani(cek(210, 297, { rx: 25 })), 210 / 297) > 10);      // düzeltilen kusur
+  // Yatık fotoğraf: odak uzun kenardan hesaplanır.
+  assert.ok(yuzde(T.kagitOrani(cek(297, 210, { rx: 25, ken: 2000, kboy: 1500 }), 2000, 1500), 297 / 210) < 0.5);
+});
+
+test('kâğıt oranı: tepeden çekimde ve fotoğrafın tamamında kenarların oranı', () => {
+  for (const mm of [13, 26, 50]) assert.ok(yuzde(T.kagitOrani(cek(210, 297, { mm, kay: [0.05, 0.02] }), 1500, 2000), 210 / 297) < 0.01);
+  assert.ok(yuzde(T.kagitOrani([[0, 0], [1500, 0], [1500, 2000], [0, 2000]], 1500, 2000), 0.75) < 0.01);
+});
+
+test('kâğıt oranı: mercek iki eksende eğimden tahmin edilir, tek eksende 26 mm kalır', () => {
+  for (const mm of [13, 18, 35, 50]) {
+    const k = cek(210, 297, { rx: 32, ry: 14, mm, uzaklik: mm * 18 });
+    assert.ok(yuzde(kenarOrani(k), 210 / 297) > 15);
+    assert.ok(yuzde(T.kagitOrani(k, 1500, 2000), 210 / 297) < 3, `${mm} mm`);
+  }
+  // Tek eksende fotoğraf merceği söylemez: 26 mm varsayılır, sonuç kenarlardan çıkandan kötü olmaz.
+  for (const mm of [18, 23, 30, 50]) {
+    const k = cek(210, 297, { rx: 25, mm, uzaklik: mm * 18 });
+    assert.ok(yuzde(T.kagitOrani(k, 1500, 2000), 210 / 297) < yuzde(kenarOrani(k), 210 / 297) / 2, `${mm} mm`);
+  }
+});
+
+test('kâğıt oranı: köşe birkaç piksel kaysa da oran dağılmaz', () => {
+  for (const poz of [{}, { rx: 8 }, { rx: 25 }, { rx: 20, ry: 15 }]) {
+    const k = cek(210, 297, poz);
+    for (let maske = 0; maske < 256; maske++) {                 // her köşe her yönde ±5 piksel (köşegenin ~%0,3'ü)
+      const g = k.map(([x, y], i) => [x + (maske >> (2 * i) & 1 ? 5 : -5), y + (maske >> (2 * i + 1) & 1 ? 5 : -5)]);
+      assert.ok(yuzde(T.kagitOrani(g, 1500, 2000), 210 / 297) < 3.5, `${JSON.stringify(poz)} ${maske}`);
+    }
+  }
+});
+
+test('kâğıt oranı: bir doğrudaki köşelerde null', () => {
+  assert.equal(T.kagitOrani([[0, 0], [100, 0], [200, 0], [300, 0]], 1500, 2000), null);
+});
+
+test('çıktı ölçüsü: oran verilince çözünürlük atılmaz, uzun kenar sınırlı, oran sınırlı', () => {
+  const kare = [[0, 0], [1000, 0], [1000, 1000], [0, 1000]];
+  assert.deepEqual(T.ciktiBoyutu(kare, 1800, 0.8), { en: 1000, boy: 1250 });      // boy uzar, en kısalmaz
+  assert.deepEqual(T.ciktiBoyutu(kare, 1800, 1.25), { en: 1250, boy: 1000 });
+  assert.deepEqual(T.ciktiBoyutu(kare, 1000, 0.5), { en: 500, boy: 1000 });
+  assert.deepEqual(T.ciktiBoyutu(kare, 1800, null), { en: 1000, boy: 1000 });
+  // Çarpık dörtgende (kâğıt değil) hesap ×95'e gidebiliyor: kenarlardan çıkandan en çok 2,5 kat uzaklaşılır.
+  assert.deepEqual(T.ciktiBoyutu(kare, 2500, 40), { en: 2500, boy: 1000 });
+  assert.deepEqual(T.ciktiBoyutu(kare, 2500, 0.01), { en: 1000, boy: 2500 });
+  const egik = cek(210, 297, { rx: 25, ry: 8 });
+  const eski = T.ciktiBoyutu(egik, 1e6);
+  const c = T.ciktiBoyutu(egik, 1e6, T.kagitOrani(egik, 1500, 2000));
+  assert.ok(c.en >= eski.en && c.boy >= eski.boy && yuzde(c.en / c.boy, 210 / 297) < 0.5);
+});
+
 /* Kaynak: 200×150, gri zemin; içinde eğik bir "kâğıt" (beyaz) ve kâğıdın sol üst çeyreğinde kırmızı,
  * sağ alt çeyreğinde mavi leke. Kâğıt köşeleri bilinen bir homografiyle konur. */
 function sahne(o = 1) {

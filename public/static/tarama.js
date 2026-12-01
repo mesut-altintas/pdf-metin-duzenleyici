@@ -24,6 +24,12 @@
   // 2–3 piksel masa). Düzleştirmeden önce köşeler merkeze bu kadar çekilir (ince bir pay kırpılır).
   // %1'de kenarda karışık pikseller kalıyordu, %1,5'te kalmıyor (A4'te kenar başına ~2–3 mm).
   const KIRPMA_PAYI = 0.015;
+  const ANA_KAMERA = 26 / (43.2666 / 1.25);   // odak / uzun kenar: 26 mm eşdeğeri, 4:3 kare (16:9 kırpmada da aynı)
+  const MERCEK_ARALIK = Math.log(3.2);        // 26 mm'nin 1/3,2'si … 3,2 katı (8 … 83 mm)
+  const MERCEK_ADIM = 24;
+  const DIKLIK_PAYI = 0.02;                   // köşe hatasının diklikte (kosinüs) bırakabildiği pay
+  const MERCEK_PAYI = 0.2;                    // ana kameraların 26 mm'den sapması (ln)
+  const ORAN_SINIRI = 2.5;                    // kenarlardan çıkan orandan bundan fazla uzaklaşılmaz
 
   const uzaklik = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
@@ -76,12 +82,46 @@
     return Math.abs(alan) / 2 >= 0.01;
   }
 
-  /* Düzleştirilmiş sayfanın piksel ölçüsü: karşılıklı kenarların uzunu; uzun kenar en çok `uzun`.
-   * koseler piksel cinsinden. */
-  function ciktiBoyutu(koseler, uzun) {
+  /* Kâğıdın gerçek en / boy oranı (1.29). Eğik çekimde kâğıdın uzak kenarı kısalır: fotoğraftaki kenar
+   * uzunluğundan çıkan sayfa 25° eğimde ~%13 (en kötü %25'e yakın) yassıydı. Dikdörtgenin iki kenarı
+   * birbirine dik olduğu için yönleri (Zhang & He, beyaz tahta tarama) merceğin görüş açısı bilinince
+   * oranı verir. Görüş açısı fotoğrafın içinden tahmin edilir: telefonun ana kamerasından (26 mm) ne
+   * kadar uzaklaşmak, kenarları ne kadar dik yapıyor. Tek eksende eğikse fotoğraf bunu söylemez, 26 mm
+   * kalır. Eşikler ve ölçüm docs/tarama.md. koseler piksel, ken × kboy fotoğraf. Çözülemezse null. */
+  function kagitOrani(koseler, ken, kboy) {
+    const [a, b, c, d] = koseler.map(([x, y]) => [x - ken / 2, y - kboy / 2, 1]);
+    const carp = (u, v) => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const nokta = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+    const ac = carp(a, c);
+    const kb = nokta(ac, d) / nokta(carp(b, c), d);
+    const kd = nokta(ac, b) / nokta(carp(d, c), b);
+    const enYonu = b.map((v, i) => kb * v - a[i]);
+    const boyYonu = d.map((v, i) => kd * v - a[i]);
+    let oran = null;
+    let enAz = Infinity;
+    for (let i = -MERCEK_ADIM; i <= MERCEK_ADIM; i++) {
+      const sapma = (i / MERCEK_ADIM) * MERCEK_ARALIK;                    // ln(mercek / 26 mm)
+      const f = ANA_KAMERA * Math.exp(sapma) * Math.max(ken, kboy);
+      const e = [enYonu[0] / f, enYonu[1] / f, enYonu[2]];
+      const y = [boyYonu[0] / f, boyYonu[1] / f, boyYonu[2]];
+      const [eu, yu] = [Math.hypot(...e), Math.hypot(...y)];
+      const ceza = (nokta(e, y) / (eu * yu) / DIKLIK_PAYI) ** 2 + (sapma / MERCEK_PAYI) ** 2;
+      if (ceza < enAz) { enAz = ceza; oran = eu / yu; }
+    }
+    return oran > 0 && Number.isFinite(oran) ? oran : null;
+  }
+
+  /* Düzleştirilmiş sayfanın piksel ölçüsü: fotoğraftaki kenarların uzunu kadar (çözünürlük atılmaz),
+   * en / boy `oran` olacak biçimde (yoksa kenarlardan); uzun kenar en çok `uzun`. koseler piksel. */
+  function ciktiBoyutu(koseler, uzun, oran) {
     const [a, b, c, d] = koseler;
     let en = Math.max(uzaklik(a, b), uzaklik(d, c));
     let boy = Math.max(uzaklik(a, d), uzaklik(b, c));
+    if (oran) {
+      const r = Math.min(Math.max(oran, en / boy / ORAN_SINIRI), (en / boy) * ORAN_SINIRI);
+      en = Math.max(en, boy * r);
+      boy = en / r;
+    }
     const o = Math.min(1, uzun / Math.max(en, boy));
     en = Math.max(1, Math.round(en * o));
     boy = Math.max(1, Math.round(boy * o));
@@ -152,7 +192,7 @@
 
   const TAM = [[0, 0], [1, 0], [1, 1], [0, 1]];
 
-  const disa = { MODLAR, TAM, KIRPMA_PAYI, homografi, uygula, gecerliMi, ciktiBoyutu, icerAl, duzlestir, belge, siyahBeyaz };
+  const disa = { MODLAR, TAM, KIRPMA_PAYI, homografi, uygula, gecerliMi, kagitOrani, ciktiBoyutu, icerAl, duzlestir, belge, siyahBeyaz };
   if (typeof module !== 'undefined' && module.exports) module.exports = disa;
   else kok.Tarama = disa;
 })(typeof window !== 'undefined' ? window : this);

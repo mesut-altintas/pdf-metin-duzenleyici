@@ -7,6 +7,7 @@ import pymupdf as fitz
 import pytest
 
 from pdf_duzenle import motor, tarama
+from tests.conftest import KOK
 
 KOSELER = [[0.22, 0.12], [0.81, 0.18], [0.76, 0.9], [0.18, 0.84]]
 
@@ -155,3 +156,13 @@ def test_taranan_belge_birlestirmedeki_gibi_sayilir(kotali):
     assert r.headers['X-Kota'] == '1/3'
     son = vt.sorgu("SELECT tur, basarili, sayfa FROM kullanim_olayi ORDER BY id DESC LIMIT 1")[0]
     assert (son['tur'], son['basarili'], son['sayfa']) == ('tarandi', True, 2)
+
+
+def test_editor_sayfa_orani_kullanicinin_koselerinden():
+    """1.29: oran içeri alınmamış köşelerden, fotoğrafın ölçüsüyle hesaplanır ve çıktı ölçüsüne verilir.
+    Davranış tarayıcıda denendi; burada bağlantının kopmadığı aranır (hesap tests/js/tarama.test.cjs)."""
+    js = (KOK / 'public' / 'static' / 'editor.js').read_text()
+    uret = js[js.index('async function ciktiUret('):]
+    uret = uret[:uret.index('\n  }\n')]
+    assert 'Tarama.ciktiBoyutu(k, TARAMA_CIKTI, Tarama.kagitOrani(kose, t.en, t.boy))' in uret
+    assert 'Tarama.icerAl(kose)' in uret and js.count('Tarama.ciktiBoyutu(') == 1
