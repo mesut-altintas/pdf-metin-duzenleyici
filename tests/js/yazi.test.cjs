@@ -50,9 +50,11 @@ test('okunan: yalnız güvenilir parçadaki en az 3 harfli, güvenilir sözcükl
   const c = satir('Gürültü metin', 100, 300, 500, 340, { confidence: 40 });                    // güveni düşük parça
   const d = satir('Uzunca bir metin', 100, 400, 500, 440);
   d.words[0].confidence = 59;                                                                  // düşük sözcük, parça yeterli
-  const o = Y.okunan(blok(a, b, c, d));
+  const e = satir('Gürültü zzzzzzzzzzzzzz', 100, 500, 500, 540);
+  e.words[1].confidence = 10;                                                                  // iyi sözcük, kötü parça
+  const o = Y.okunan(blok(a, b, c, d, e));
   assert.equal(o.saglam, 14 + 3 + 5);
-  assert.equal(o.toplam, 14 + 5 + 12 + 14);
+  assert.equal(o.toplam, 14 + 5 + 12 + 14 + 21);
   assert.deepEqual(Y.okunan(undefined), { saglam: 0, toplam: 0 });
 });
 
@@ -106,22 +108,22 @@ test('tablo çizgisi silinir; yazı, kısa çizgi ve dolu alan kalır; hafif eğ
   const al = (x, y) => v[(y * en + x) * 4];
   for (let x = 100; x < 900; x++) for (let y = 200; y < 203; y++) koy(x, y);             // yatay çizgi
   for (let y = 200; y < 700; y++) for (let x = 400; x < 403; x++) koy(x, y);             // dikey çizgi
-  for (let x = 100; x < 900; x++) for (let k = 0; k < 2; k++) koy(x, 500 + Math.floor(x / 60) + k);   // ~1° eğik
+  for (let x = 100; x < 900; x++) for (let k = 0; k < 2; k++) koy(x, 500 + Math.floor(x / 25) + k);   // ~2° eğik: bir satırda en çok 50 piksel
   for (let x = 100; x < 150; x++) for (let y = 800; y < 803; y++) koy(x, y);             // kısa çizgi (50 < %6)
   for (let x = 500; x < 800; x++) for (let y = 800; y < 860; y++) koy(x, y);             // dolu kutu
   for (let h = 0; h < 8; h++) for (let y = 300; y < 320; y++) for (let k = 0; k < 4; k++) koy(120 + h * 12 + k, y);   // harf gövdeleri
   assert.ok(Y.cizgileriSil(v, en, boy) > 0);
   assert.equal(al(300, 201), 255);
   assert.equal(al(401, 400), 255);
-  for (const x of [150, 300, 600, 850]) assert.equal(al(x, 500 + Math.floor(x / 60)), 255, `eğik ${x}`);
+  for (const x of [150, 300, 600, 850]) assert.equal(al(x, 500 + Math.floor(x / 25)), 255, `eğik ${x}`);
   assert.equal(al(120, 801), 0);
   assert.equal(al(650, 830), 0);
   assert.equal(al(121, 310), 0);
   // Çizginin gri saçağı da gider (kalırsa tanıyıcı onu çizgi sayıyor).
   const t = new Uint8ClampedArray(en * boy * 4).fill(255);
-  for (let x = 100; x < 900; x++) for (const [y, d] of [[498, 215], [499, 120], [500, 0], [501, 120], [502, 215]]) { const i = (y * en + x) * 4; t[i] = t[i + 1] = t[i + 2] = d; }
+  for (let x = 100; x < 900; x++) for (const [y, d] of [[496, 235], [497, 225], [498, 215], [499, 120], [500, 0], [501, 120], [502, 215], [503, 225], [504, 235]]) { const i = (y * en + x) * 4; t[i] = t[i + 1] = t[i + 2] = d; }
   Y.cizgileriSil(t, en, boy);
-  for (let y = 497; y < 504; y++) assert.equal(t[(y * en + 500) * 4], 255, `saçak ${y}`);
+  for (let y = 495; y < 506; y++) assert.equal(t[(y * en + 500) * 4], 255, `saçak ${y}`);
   // Çizgisiz sayfa: hiçbir piksel değişmez.
   const d = new Uint8ClampedArray(200 * 200 * 4).fill(255);
   d[(100 * 200 + 100) * 4] = 0;
