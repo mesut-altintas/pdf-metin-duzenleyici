@@ -106,9 +106,9 @@
       const y = [boyYonu[0] / f, boyYonu[1] / f, boyYonu[2]];
       const [eu, yu] = [Math.hypot(...e), Math.hypot(...y)];
       const ceza = (nokta(e, y) / (eu * yu) / DIKLIK_PAYI) ** 2 + (sapma / MERCEK_PAYI) ** 2;
-      if (ceza < enAz) { enAz = ceza; oran = eu / yu; }
+      if (ceza < enAz) { enAz = ceza; oran = eu / yu; }          // köşeler bir doğrudaysa ceza NaN: null kalır
     }
-    return oran > 0 && Number.isFinite(oran) ? oran : null;
+    return oran;
   }
 
   /* Düzleştirilmiş sayfanın piksel ölçüsü: fotoğraftaki kenarların uzunu kadar (çözünürlük atılmaz),
