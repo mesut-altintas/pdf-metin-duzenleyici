@@ -176,7 +176,9 @@ def _isle(bicim):
             sonuc, uyarilar = veri, []
         if bicim != 'pdf':
             islev, uzanti, mime = CEVIRMELER[bicim]
-            sonuc, cevirme_uyarilari = getattr(cevir, islev)(sonuc)
+            # Excel resimli olabilir: sınırı aşarsa resimler küçültülerek yeniden yazılır (cevir.excel).
+            ek = {'azami': AZAMI_YANIT} if bicim == 'excel' else {}
+            sonuc, cevirme_uyarilari = getattr(cevir, islev)(sonuc, **ek)
             uyarilar = uyarilar + cevirme_uyarilari
         else:
             uzanti, mime = 'pdf', 'application/pdf'

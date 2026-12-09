@@ -295,7 +295,7 @@ def test_cevirme_ayni_haktan_sayilir_ayni_belge_bir_kez(app, monkeypatch):
     cevrilen = []
 
     def sahte(bicim):
-        def islev(veri):
+        def islev(veri, **_):
             if b'bozuk' in veri:
                 raise motor.PdfHatasi('tablo yok', kod='tablo_yok')
             cevrilen.append(bicim)

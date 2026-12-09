@@ -22,9 +22,9 @@ def _belge_xml(veri):
         return z.read('word/document.xml').decode('utf-8'), z.read('word/_rels/document.xml.rels').decode('utf-8')
 
 
-def _xlsx(veri):
+def _xlsx(veri, sekme=cevir.SAYFA_ADI, zengin=False):
     import openpyxl
-    return openpyxl.load_workbook(io.BytesIO(veri)).active
+    return openpyxl.load_workbook(io.BytesIO(veri), rich_text=zengin)[sekme]
 
 
 def _izgara_pdf(hucreler, sutun_eni=120, satir_boyu=22, x0=50, y0=60, sayfa_sayisi=1, baslik=None):
@@ -185,9 +185,14 @@ def test_excel_fatura_tutar_para_birimi_ve_birlesik_hucre(ornek):
 
 def test_excel_formul_gibi_metin_formul_olmaz():
     veri = _izgara_pdf([['=1+1', '=HYPERLINK("http://x")'], ['a', 'b']], baslik=['Ad', 'Deger'])
-    ws = _xlsx(cevir.excel(veri)[0])
-    hucreler = {c.value: c.data_type for r in ws.iter_rows() for c in r if c.value is not None}
-    assert hucreler['=1+1'] == 's' and hucreler['=HYPERLINK("http://x")'] == 's'
+    doc = fitz.open(stream=veri)
+    doc[0].insert_text((50, 300), '=SUM(A1:A9)', fontsize=10, fontname='helv')     # tablo dışında satır
+    xlsx = cevir.excel(doc.tobytes())[0]
+    for sekme in (cevir.SAYFA_ADI, cevir.BELGE_ADI):
+        ws = _xlsx(xlsx, sekme)
+        hucreler = {c.value: c.data_type for r in ws.iter_rows() for c in r if c.value is not None}
+        assert hucreler['=1+1'] == 's' and hucreler['=HYPERLINK("http://x")'] == 's'
+    assert {c.value: c.data_type for r in _xlsx(xlsx, cevir.BELGE_ADI).iter_rows() for c in r}['=SUM(A1:A9)'] == 's'
 
 
 def test_excel_farkli_tablolar_ayri_kalir_ayni_baslik_birlesir():
@@ -205,10 +210,219 @@ def test_excel_farkli_tablolar_ayri_kalir_ayni_baslik_birlesir():
                         ['p', 'q', 'r']]
 
 
-def test_excel_tablo_yoksa_hata(ornek):
+def test_excel_tablosuz_belgede_yalniz_belge_sekmesi(ornek):
+    """1.30'dan önce tablosuz belge hata veriyordu (kod tablo_yok, canlıda 26.11.2026'da bir kez)."""
+    import openpyxl
+    veri, uyarilar = cevir.excel(ornek('chrome-paragraf.pdf'))
+    kitap = openpyxl.load_workbook(io.BytesIO(veri))
+    assert kitap.sheetnames == [cevir.BELGE_ADI] and uyarilar == []
+    metinler = [c.value for r in kitap[cevir.BELGE_ADI].iter_rows() for c in r if isinstance(c.value, str)]
+    pdf_satirlari = [s.strip() for s in fitz.open(stream=ornek('chrome-paragraf.pdf'))[0].get_text().splitlines()
+                     if s.strip()]
+    assert metinler[0] == pdf_satirlari[0] and len(metinler) >= 5
+
+
+def test_excel_bos_belge_hata():
+    doc = fitz.open()
+    doc.new_page()
     with pytest.raises(motor.PdfHatasi) as e:
-        cevir.excel(ornek('chrome-paragraf.pdf'))
-    assert e.value.kod == 'tablo_yok' and "Word'e çevirin" in str(e.value)
+        cevir.excel(doc.tobytes())
+    assert e.value.kod == 'icerik_yok' and 'bulunamadı' in str(e.value)
+
+
+# ---------------------------------------------------------------- Excel: bütün belge (1.30)
+
+def _renkli_png(en=120, boy=80, saydam=False):
+    """Düz renk geçişli PNG (sıkışır); saydam=True ise alfa kanallı."""
+    n = 4 if saydam else 3
+    ornekler = bytearray()
+    for y in range(boy):
+        for x in range(en):
+            ornekler += bytes((x * 2 % 256, y * 3 % 256, 120)) + (bytes((200,)) if saydam else b'')
+    px = fitz.Pixmap(fitz.csRGB, en, boy, bytes(ornekler), saydam)
+    return px.tobytes('png')
+
+
+def _gurultu_jpeg(en, boy, tohum=1):
+    """Sıkışmayan (gürültü) fotoğraf: boyut sınırı denemeleri için."""
+    import random
+    r = random.Random(tohum)
+    px = fitz.Pixmap(fitz.csRGB, en, boy, bytes(r.getrandbits(8) for _ in range(en * boy * 3)), False)
+    return px.tobytes('jpeg', jpg_quality=80)
+
+
+RESIM_KUTUSU = fitz.Rect(300, 420, 450, 520)
+
+
+def _belge_pdf():
+    """İki sayfa: başlık, kalın etiket + düz değer satırı, çizgili tablo, resim; 2. sayfada metin,
+    tek başına bir tutar ve altında, tutarın ortasından başlayan bir satır."""
+    doc = fitz.open()
+    p = doc.new_page()                                  # A4: 595 x 842
+    p.insert_text((50, 60), 'Rapor Basligi', fontsize=16, fontname='hebo')
+    p.insert_text((50, 100), 'Toplam:', fontsize=10, fontname='hebo')
+    p.insert_text((50 + fitz.get_text_length('Toplam: ', 'hebo', 10), 100), '1.250,00 TL', fontsize=10, fontname='helv')
+    for i, satir in enumerate([['Kod', 'Tutar'], ['A1', '10,00'], ['A2', '20,00']]):
+        for j, metin in enumerate(satir):
+            r = fitz.Rect(50 + j * 120, 150 + i * 22, 50 + (j + 1) * 120, 150 + (i + 1) * 22)
+            p.draw_rect(r, color=(0, 0, 0), width=0.8)
+            p.insert_text((r.x0 + 4, r.y1 - 7), metin, fontsize=9, fontname='helv')
+    p.insert_image(RESIM_KUTUSU, stream=_renkli_png())
+    p = doc.new_page()
+    p.insert_text((50, 80), 'Ikinci sayfa', fontsize=12, fontname='helv')
+    p.insert_text((400, 120), '3.400,50', fontsize=10, fontname='helv')
+    p.insert_text((420, 200), 'Not', fontsize=10, fontname='helv')     # tutarın içinden sütun sınırı geçer
+    return doc.tobytes()
+
+
+def _sutun_pt(en):
+    """Excel sütun eni (karakter) → pt; Excel'in kendi çevirmesi (varsayılan yazı tipi 7 px)."""
+    px = round(en * 12) if en < 1 else int(((256 * en + int(128 / 7)) / 256) * 7)
+    return px * 72 / 96
+
+
+def _resim_yerleri(veri, ws):
+    """Gömülü resimlerin sekmedeki yeri ve boyutu, pt: [(x0, y0, en, boy, dosya uzantısı)]."""
+    from openpyxl.utils import get_column_letter
+    z = zipfile.ZipFile(io.BytesIO(veri))
+    xml = z.read('xl/drawings/drawing1.xml').decode()
+    # openpyxl öneksiz yazar (Excel "xdr:" önekiyle); ikisi de okunur.
+    baglar = {}
+    for iliski in re.findall(r'<Relationship [^>]*/>', z.read('xl/drawings/_rels/drawing1.xml.rels').decode()):
+        baglar[re.search(r'Id="([^"]+)"', iliski).group(1)] = re.search(r'Target="([^"]+)"', iliski).group(1)
+    sonuc = []
+    x_ = r'(?:xdr:)?'
+    for a in re.findall(rf'<{x_}oneCellAnchor>(.*?)</{x_}oneCellAnchor>', xml, re.S):
+        c, coff, r, roff = (int(v) for v in re.search(
+            rf'<{x_}col>(\d+)</{x_}col><{x_}colOff>(\d+)</{x_}colOff><{x_}row>(\d+)</{x_}row>'
+            rf'<{x_}rowOff>(\d+)</{x_}rowOff>', a).groups())
+        cx, cy = (int(v) for v in re.search(rf'<{x_}ext cx="(\d+)" cy="(\d+)"', a).groups())
+        x = sum(_sutun_pt(ws.column_dimensions[get_column_letter(i)].width) for i in range(1, c + 1))
+        y = sum(ws.row_dimensions[i].height for i in range(1, r + 1))
+        dosya = baglar[re.search(r'r:embed="(rId\d+)"', a).group(1)]
+        sonuc.append((x + coff / 12700, y + roff / 12700, cx / 12700, cy / 12700, dosya.rsplit('.', 1)[1]))
+    return sonuc
+
+
+def test_excel_belge_sayfalar_alt_alta_sirayla_ve_sayfa_sonu():
+    import openpyxl
+    veri, uyarilar = cevir.excel(_belge_pdf())
+    kitap = openpyxl.load_workbook(io.BytesIO(veri))
+    assert kitap.sheetnames == [cevir.BELGE_ADI, cevir.SAYFA_ADI] and uyarilar == []
+    ws = kitap[cevir.BELGE_ADI]
+    satir = {c.value: c.row for r in ws.iter_rows() for c in r if c.value is not None}
+    assert satir['Rapor Basligi'] < satir['Kod'] < satir['A1'] < satir['A2'] < satir['Ikinci sayfa']
+    # 1. sayfanın satırları sayfanın boyunu doldurur, sayfa sonu oradadır; 2. sayfa altında başlar.
+    kesme = [b.id for b in ws.row_breaks.brk]
+    assert len(kesme) == 1 and kesme[0] < satir['Ikinci sayfa']
+    assert sum(ws.row_dimensions[i].height for i in range(1, kesme[0] + 1)) == pytest.approx(842, abs=0.5)
+    # 2. sayfadaki metin, kendi sayfasındaki yerine göre (alt kenarı y≈83) oturur.
+    ikinci = sum(ws.row_dimensions[i].height for i in range(kesme[0] + 1, satir['Ikinci sayfa'] + 1))
+    assert 80 <= ikinci <= 88
+    assert not ws.sheet_view.showGridLines
+
+
+def test_excel_belge_tablo_izgarada_kenarli_tutar_sayi():
+    ws = _xlsx(cevir.excel(_belge_pdf())[0], cevir.BELGE_ADI)
+    hucre = {c.value: c for r in ws.iter_rows() for c in r if c.value is not None}
+    assert hucre[10].row == hucre['A1'].row and hucre[10].column == hucre['Kod'].column + 1
+    assert hucre[10].number_format == '#,##0.00' and hucre[20].row == hucre['A2'].row
+    for h in (hucre['Kod'], hucre[10], hucre['A2']):
+        assert h.border.top.style and h.border.bottom.style and h.border.left.style and h.border.right.style
+
+
+def test_excel_belge_karisik_bicimli_satir_zengin_metin():
+    from openpyxl.cell.rich_text import CellRichText
+    ws = _xlsx(cevir.excel(_belge_pdf())[0], cevir.BELGE_ADI, zengin=True)
+    zengin = [c.value for r in ws.iter_rows() for c in r if isinstance(c.value, CellRichText)]
+    assert len(zengin) == 1 and str(zengin[0]) == 'Toplam: 1.250,00 TL'
+    kalin = [(b.text, bool(b.font.b)) for b in zengin[0]]
+    assert kalin[0] == ('Toplam:', True) and kalin[-1][1] is False and kalin[-1][0].endswith('1.250,00 TL')
+    # Tek biçimli satırın yazı tipi hücrede.
+    baslik = next(c for r in ws.iter_rows() for c in r if c.value == 'Rapor Basligi')
+    assert baslik.font.b and baslik.font.sz == 16
+
+
+def test_excel_belge_tek_basina_tutar_sayi_ve_tasmasin_diye_birlesik():
+    ws = _xlsx(cevir.excel(_belge_pdf())[0], cevir.BELGE_ADI)
+    h = next(c for r in ws.iter_rows() for c in r if c.value == pytest.approx(3400.5))
+    assert h.number_format == '#,##0.00'
+    aralik = next(m for m in ws.merged_cells.ranges if m.min_row == h.row and m.min_col == h.column)
+    from openpyxl.utils import get_column_letter
+    en = sum(_sutun_pt(ws.column_dimensions[get_column_letter(i)].width) for i in range(aralik.min_col, aralik.max_col + 1))
+    assert en >= fitz.get_text_length('3.400,50', 'helv', 10)
+
+
+def test_excel_belge_resim_pdfteki_yerinde_ve_boyunda():
+    veri = cevir.excel(_belge_pdf())[0]
+    ws = _xlsx(veri, cevir.BELGE_ADI)
+    (x, y, en, boy, uzanti), = _resim_yerleri(veri, ws)
+    assert x == pytest.approx(RESIM_KUTUSU.x0, abs=1.5) and y == pytest.approx(RESIM_KUTUSU.y0, abs=1)
+    assert en == pytest.approx(RESIM_KUTUSU.width, abs=0.1) and boy == pytest.approx(RESIM_KUTUSU.height, abs=0.1)
+    assert uzanti == 'png'
+
+
+def test_excel_fatura_kutusu_satir_satir_kalin_etiketli(ornek):
+    """Çerçeveli kutu (tek hücreli tablo): üç satırı ayrı satır, etiketleri kalın, zemini PDF'teki gibi."""
+    from openpyxl.cell.rich_text import CellRichText
+    ws = _xlsx(cevir.excel(ornek('chrome-fatura.pdf'))[0], cevir.BELGE_ADI, zengin=True)
+    kutu = next(c for r in ws.iter_rows() for c in r if isinstance(c.value, CellRichText) and 'Fatura No' in str(c.value))
+    satirlar = str(kutu.value).split('\n')
+    assert len(satirlar) == 3 and satirlar[0].startswith('Fatura No:') and satirlar[1].startswith('Müşteri:')
+    assert [b.font.b for b in kutu.value[:2]] == [True, False]
+    assert kutu.fill.fill_type == 'solid' and kutu.alignment.wrap_text
+    tutar = next(c for r in ws.iter_rows() for c in r if c.value == 3355)
+    assert tutar.alignment.horizontal == 'right' and tutar.number_format == '#,##0.00 "TL"'
+
+
+def test_excel_ekstre_belgede_butun_hareketler_sirayla(ornek):
+    ws = _xlsx(cevir.excel(ornek('chrome-ekstre.pdf'))[0], cevir.BELGE_ADI)
+    tarihler = [c.value for r in ws.iter_rows() for c in r if isinstance(c.value, datetime)]
+    assert len(tarihler) == 110 and tarihler == sorted(tarihler)
+    assert len(ws.row_breaks.brk) == len(fitz.open(stream=ornek('chrome-ekstre.pdf'))) - 1
+
+
+def test_excel_taranmis_belge_resim_olarak_uyarir():
+    doc = fitz.open()
+    p = doc.new_page()
+    p.insert_image(p.rect, stream=_renkli_png(300, 420))
+    veri, uyarilar = cevir.excel(doc.tobytes())
+    assert any('seçilebilir metin yok' in u and 'resim olarak' in u for u in uyarilar)
+    ws = _xlsx(veri, cevir.BELGE_ADI)
+    assert len(_resim_yerleri(veri, ws)) == 1
+    assert not any(c.value is not None for r in ws.iter_rows() for c in r)
+
+
+def _fotografli_pdf():
+    doc = fitz.open()
+    p = doc.new_page()
+    p.insert_text((50, 50), 'Fotograf', fontsize=12, fontname='helv')
+    p.insert_image(fitz.Rect(50, 70, 545, 790), stream=_gurultu_jpeg(700, 1000))
+    return doc.tobytes()
+
+
+def test_excel_fotograf_jpeg_ve_sinir_asilinca_kucultulur():
+    veri = _fotografli_pdf()
+    tam, uyari = cevir.excel(veri)
+    assert uyari == []
+    assert _resim_yerleri(tam, _xlsx(tam, cevir.BELGE_ADI))[0][4] in ('jpeg', 'jpg')
+    kucuk, uyari = cevir.excel(veri, azami=len(tam) // 2)    # dosya her yazımda birkaç bayt oynuyor
+    assert len(kucuk) < len(tam) and any('küçültüldü' in u for u in uyari)
+    # Yer ve boyut değişmez; yalnız çözünürlük.
+    assert _resim_yerleri(kucuk, _xlsx(kucuk, cevir.BELGE_ADI))[0][:4] == pytest.approx(
+        _resim_yerleri(tam, _xlsx(tam, cevir.BELGE_ADI))[0][:4])
+    # Hiç sığmıyorsa en küçük çözünürlükle döner (sınırı uç söyler, 413).
+    en_kucuk, uyari = cevir.excel(veri, azami=1)
+    assert len(en_kucuk) <= len(kucuk) and any('küçültüldü' in u for u in uyari)
+
+
+def test_excel_saydam_resim_png_kalir():
+    doc = fitz.open()
+    p = doc.new_page()
+    p.insert_text((50, 50), 'Logo', fontsize=12, fontname='helv')
+    p.insert_image(fitz.Rect(50, 70, 250, 200), stream=_renkli_png(400, 260, saydam=True))
+    veri = cevir.excel(doc.tobytes())[0]
+    assert _resim_yerleri(veri, _xlsx(veri, cevir.BELGE_ADI))[0][4] == 'png'
 
 
 @pytest.mark.parametrize('metin, yerel, beklenen, bicim', [

@@ -49,6 +49,7 @@ HATALAR = {
     'eslesmedi': 'metin dosyada bulunamadı',
     'resim': 'resim okunamadı',
     'tablo_yok': 'tablo bulunamadı',
+    'icerik_yok': 'aktarılacak içerik yok',
     'sure': 'süre sınırı',
     'denetim': 'güvenlik denetimi durdurdu',
     'kota': 'aylık belge hakkı doldu',

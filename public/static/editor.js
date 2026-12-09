@@ -1402,9 +1402,13 @@
         const uyarilar = uyariCoz(yanit.headers.get('X-Uyarilar'));
         blobIndir(await yanit.blob(), ad);
         uyarilariGoster(uyarilar);
-        // Ölçüldü (29.11.2026): vurgu Word'e renkli zemin olarak geçer, çizgi ve kalem izi geçmez.
-        const cizimVar = Array.from(isaretler.values()).some((m) => m.tur !== 'vurgu');
-        durum(d, `İndirildi: ${ad}` + (bicim === 'word' && cizimVar ? '. Çizgiler Word dosyasına aktarılmaz.' : ''));
+        // Ölçüldü: vurgu Word'e (29.11.2026) ve Excel'e (09.12.2026) renkli zemin olarak geçer. Word'e
+        // çizgi ve kalem izi geçmez; Excel'e kalem izi ve eğik çizgi resim olarak geçer, yatay ve dikey
+        // çizgi geçmez (pdf2docx onları tablo çizgisi sayıp resme çevirmiyor).
+        const ml = Array.from(isaretler.values());
+        const not = bicim === 'word' && ml.some((m) => m.tur !== 'vurgu') ? '. Çizgiler Word dosyasına aktarılmaz.'
+          : bicim === 'excel' && ml.some((m) => m.tur === 'cizgi') ? '. Yatay ve dikey çizgiler Excel dosyasına aktarılmaz.' : '';
+        durum(d, `İndirildi: ${ad}${not}`);
       } catch (e) {
         uretimHatasi(d, e, `${c.ad} dosyası oluşturulmadı`);
       } finally {

@@ -268,15 +268,35 @@ def test_cevir_ekrandaki_degisiklikleri_icerir(istemci, ornek):
     r = istemci.post('/api/cevir', headers=_xhr(istemci), data={
         'pdf': (io.BytesIO(veri), 'f.pdf'), 'bicim': 'excel', 'duzeltmeler': json.dumps(duzeltme)})
     assert r.status_code == 200, r.get_data(as_text=True)[:300]
-    degerler = {c.value for row in openpyxl.load_workbook(io.BytesIO(r.data)).active.iter_rows() for c in row}
-    assert 'Işıklı uyarı panosu' in degerler and 'Işıklı uyarı levhası' not in degerler
+    kitap = openpyxl.load_workbook(io.BytesIO(r.data))
+    for sekme in ('Belge', 'Tablolar'):
+        degerler = {c.value for row in kitap[sekme].iter_rows() for c in row}
+        assert 'Işıklı uyarı panosu' in degerler and 'Işıklı uyarı levhası' not in degerler, sekme
 
 
-def test_cevir_hatasi_json_ile_doner(istemci, ornek):
+def test_cevir_hatasi_json_ile_doner(istemci):
+    import pymupdf
     _giris(istemci)
+    doc = pymupdf.open()
+    doc.new_page()
     r = istemci.post('/api/cevir', headers=_xhr(istemci), data={
-        'pdf': (io.BytesIO(ornek('chrome-paragraf.pdf')), 'f.pdf'), 'bicim': 'excel'})
-    assert r.status_code == 400 and 'tablo bulunamadı' in r.get_json()['hata']
+        'pdf': (io.BytesIO(doc.tobytes()), 'f.pdf'), 'bicim': 'excel'})
+    assert r.status_code == 400 and 'bulunamadı' in r.get_json()['hata']
+
+
+def test_cevir_excel_yanit_sinirinda_resimler_kucultulur(istemci, monkeypatch):
+    """Uç, Excel'e yanıt sınırını verir: aşan dosya 413 değil, küçültülmüş resimlerle döner."""
+    from pdf_duzenle import cevir, rotalar
+    from tests.test_cevir import _fotografli_pdf
+    _giris(istemci)
+    veri = _fotografli_pdf()
+    tam, _ = cevir.excel(veri)
+    monkeypatch.setattr(rotalar, 'AZAMI_YANIT', len(tam) // 2)
+    r = istemci.post('/api/cevir', headers=_xhr(istemci), data={
+        'pdf': (io.BytesIO(veri), 'f.pdf'), 'bicim': 'excel', 'duzeltmeler': '[]'})
+    assert r.status_code == 200, r.get_data(as_text=True)[:300]
+    uyarilar = json.loads(base64.b64decode(r.headers['X-Uyarilar']).decode('utf-8'))
+    assert len(r.data) < len(tam) and any('küçültüldü' in u for u in uyarilar)
 
 
 def test_duzenleyicide_cevirme_dugmeleri(istemci):

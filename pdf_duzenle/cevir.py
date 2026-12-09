@@ -475,28 +475,19 @@ def deger(metin, yerel='tr'):
     return v, bicim
 
 
-def excel(veri, butce=SURE_BUTCESI):
-    cz = _cozumle(veri, butce)
-    try:
-        gruplar = _grupla(_tablolar(cz))
-    finally:
-        cz.cv.close()
-    if not gruplar:
-        if not cz.metin_var:
-            raise motor.PdfHatasi('PDF\'te seçilebilir metin yok (taranmış belge olabilir); '
-                                  'tablo okunamadı.', kod='tablo_yok')
-        raise motor.PdfHatasi('Bu PDF\'te tablo bulunamadı. Metni almak için Word\'e çevirin.',
-                              kod='tablo_yok')
-    from openpyxl import Workbook
+def _temiz(metin):
+    """Excel hücresine yazılabilir metin: yasak denetim karakterleri atılır, hücre sınırında kesilir."""
     from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+    return ILLEGAL_CHARACTERS_RE.sub('', metin)[:AZAMI_HUCRE]
+
+
+def _tablolar_sayfasi(kitap, gruplar):
+    """"Tablolar" sekmesi (1.18 düzeni): sayfalara bölünmüş aynı tablo tek tabloda, gerçek sayı / tarih."""
     from openpyxl.styles import Alignment, Font
     from openpyxl.utils import get_column_letter
 
     yerel = _yerel(h[0] for g in gruplar for s in g['satirlar'] for h in s if h)
-    kitap = Workbook()
-    kitap.properties.creator = ''
-    sayfa = kitap.active
-    sayfa.title = SAYFA_ADI
+    sayfa = kitap.create_sheet(SAYFA_ADI)
     kalin = Font(bold=True)
     sar = Alignment(wrap_text=True, vertical='top')
     genislik = {}
@@ -508,7 +499,7 @@ def excel(veri, butce=SURE_BUTCESI):
                     continue
                 metin, (n_satir, n_sutun) = h
                 if metin:
-                    metin = ILLEGAL_CHARACTERS_RE.sub('', metin)[:AZAMI_HUCRE]
+                    metin = _temiz(metin)
                 v, bicim = deger(metin, yerel) if metin else (None, None)
                 hucre = sayfa.cell(row=satir_no, column=j + 1)
                 hucre.value = v
@@ -530,6 +521,439 @@ def excel(veri, butce=SURE_BUTCESI):
         satir_no += 1           # tablolar arasında bir boş satır
     for j, n in genislik.items():
         sayfa.column_dimensions[get_column_letter(j + 1)].width = min(60, max(8, n * 1.15 + 2))
-    cikti = io.BytesIO()
-    kitap.save(cikti)
-    return cikti.getvalue(), list(cz.uyarilar)
+
+
+# ---------------------------------------------------------------- Excel: bütün belge (1.30)
+# Kullanıcı kararı, 09.12.2026: Excel'e bütün belge aktarılır — metin, tablo ve resimler
+# sayfadaki yerlerinde, bütün sayfalar tek "Belge" sekmesinde alt alta. Tablo varsa 1.18'in
+# birleşik tabloları ikinci "Tablolar" sekmesinde kalır (docs/cevirme.md).
+#
+# Yerleşim: satır ve sütun sınırları sayfadaki öğelerin konumlarından (pt). Sütunlar bütün
+# belgede ortak, satırlar sayfa sayfa; her PDF sayfasının sonunda yazdırma sayfa sonu.
+#  * Tablo hücresi ızgaraya oturur, birden çok satır / sütun kaplıyorsa birleştirilir;
+#    kenar çizgisi ve zemin rengi PDF'teki gibi.
+#  * Metin satırı, başladığı sütunda ve alt kenarının düştüğü satırdaki hücreye (alta
+#    yaslı) yazılır; sağdaki boş hücrelere taşar. Yan yana iki satırın alt kenarları satır
+#    boyunun üçte birinden yakınsa tek satır sınırında buluşur (yoksa ince satır metni keser).
+#  * Sayı / tarih olarak okunan satır (deger) Excel'de taşmaz ("####"); satırın PDF'teki
+#    sağ kenarına kadar birleştirilir.
+#  * Resim hücreye bağlıdır; hücre içi kayıklığı ve boyutu pt'den.
+# Çizgiyle (vektörle) çizilmiş dikdörtgen, çizgi ve zeminler tablo dışında aktarılmaz;
+# eğrili çizimleri (logo, grafik) pdf2docx zaten resme çeviriyor.
+
+BELGE_ADI = 'Belge'
+PAY = 2.5                       # pt: bu kadar yakın sınırlar tek sınır sayılır
+SATIR_BULUSMA = 1 / 3           # yan yana metin satırlarının alt kenarı: satır boyunun oranı
+AZAMI_SATIR_PT = 400.0          # Excel satır yüksekliği en çok 409 pt; uzun boşluk bölünür
+AZAMI_SUTUN_ENI = 255           # Excel sütun eni sınırı (karakter)
+EMU = 12_700                    # 1 pt
+# Resimler görünecekleri boyuta göre bu çözünürlüğe küçültülür. Dosya sunucunun gönderebileceği
+# boyutu aşarsa (azami) bir sonraki değerle yeniden yazılır; çözümleme yinelenmez.
+RESIM_DPI = (200, 150, 100, 72)
+JPEG_KALITE = 85
+_PNG_KUCUK = 30_000             # bundan küçük PNG olduğu gibi kalır (logo, çizim)
+
+_resim_sinifi = None
+
+
+def _xl_resim(bayt, bicim, en, boy):
+    """openpyxl'in resim nesnesi, Pillow'suz. openpyxl Pillow'u yalnız biçimi ve boyutu okumak
+    için çağırıyor; ikisi de PyMuPDF'ten biliniyor (Pillow paketi bu yüzden eklenmedi)."""
+    global _resim_sinifi
+    if _resim_sinifi is None:
+        from openpyxl.drawing.image import Image
+
+        class _Resim(Image):
+            def __init__(self, bayt, bicim, en, boy):     # super().__init__ Pillow ister; çağrılmaz
+                self.ref = None
+                self._bayt = bayt
+                self.format = bicim
+                self.width, self.height = en, boy
+
+            def _data(self):
+                return self._bayt
+        _resim_sinifi = _Resim
+    return _resim_sinifi(bayt, bicim, en, boy)
+
+
+def _resim_hazirla(bayt, en_pt, boy_pt, dpi):
+    """Gömülecek resim → (bayt, biçim, en px, boy px); okunamazsa None.
+
+    pdf2docx her resmi PNG veriyor: fotoğraf PNG'de JPEG'in birkaç katı. Görüneceği boyutta
+    `dpi`'den büyükse küçültülür; saydamlığı olmayan büyük resim JPEG olur (küçükse)."""
+    fitz = motor.fitz
+    try:
+        px = fitz.Pixmap(bayt)
+        hedef_en = max(1, round(en_pt * dpi / 72))
+        hedef_boy = max(1, round(boy_pt * dpi / 72))
+        if px.width > hedef_en * 1.15 and px.height > hedef_boy * 1.15:
+            px = fitz.Pixmap(px, hedef_en, hedef_boy, None)
+        if px.colorspace and px.colorspace.n not in (1, 3):
+            px = fitz.Pixmap(fitz.csRGB, px)            # CMYK vb.
+        png = px.tobytes('png')
+        if px.alpha or len(png) <= _PNG_KUCUK:
+            return png, 'png', px.width, px.height
+        jpg = px.tobytes('jpeg', jpg_quality=JPEG_KALITE)
+        if len(jpg) < len(png):
+            return jpg, 'jpeg', px.width, px.height
+        return png, 'png', px.width, px.height
+    except Exception:
+        log.warning('çevirme: resim Excel\'e hazırlanamadı', exc_info=True)
+        return None
+
+
+def _renk(deger_):
+    return '%06X' % ((deger_ or 0) & 0xFFFFFF)
+
+
+def _stil(parca):
+    """TextSpan → (yazı tipi, boy, kalın, eğik, renk)."""
+    boy = round((parca.size or 10) * 2) / 2
+    return (yazi_tipi_adi(parca.font, parca.flags or 0), max(1.0, boy), bool((parca.flags or 0) & _KALIN),
+            bool((parca.flags or 0) & _EGIK), _renk(parca.color))
+
+
+def _sayfa_ogeleri(sayfa):
+    """Çözümlenmiş sayfa → düz veri (pdf2docx nesneleri belge kapanınca tutulmaz):
+    {'en', 'boy', 'satirlar': [(bbox, parçalar)], 'tablolar': [[hücre]], 'resimler': [(bbox, bayt)]}.
+    Parçalar: [(metin, stil)]. Hücre: {'bbox', 'satirlar': [parçalar], 'kenar': (üst, sağ, alt, sol)
+    [(kalınlık, renk)], 'zemin', 'yatay'}."""
+    from pdf2docx.image.ImageSpan import ImageSpan
+    from pdf2docx.text.TextSpan import TextSpan
+
+    satirlar, tablolar, resimler = [], [], []
+
+    def resim_ekle(nesne):
+        if getattr(nesne, 'image', None):
+            resimler.append((tuple(nesne.bbox), nesne.image))
+
+    def parcalar(satir):
+        return [(p.text, _stil(p)) for p in satir.spans if isinstance(p, TextSpan) and p.text]
+
+    def hucre_satirlari(bloklar):
+        """Hücredeki metin, görünen satır satır (iç içe tablonun hücreleri de birer satır). Aynı
+        hizadaki satır parçaları (ör. düzenlenen sözcük ayrı satır nesnesi olur) tek satırda birleşir."""
+        sonuc = []
+        for b in bloklar:
+            if type(b).__name__ == 'TableBlock':
+                for satir in b:
+                    for h in satir:
+                        if h is not None and not h.bbox.is_empty:
+                            sonuc.extend(hucre_satirlari(h.blocks))
+                continue
+            if not getattr(b, 'lines', None):
+                continue
+            for hiza in b.lines.group_by_physical_rows():
+                birlesik, onceki = [], None
+                for satir in sorted(hiza, key=lambda s: s.bbox[0]):
+                    p = parcalar(satir)
+                    if not p:
+                        continue
+                    if (birlesik and satir.bbox[0] - onceki.bbox[2] > 1
+                            and not birlesik[-1][0][-1:].isspace() and not p[0][0][:1].isspace()):
+                        birlesik.append((' ', birlesik[-1][1]))
+                    birlesik.extend(p)
+                    onceki = satir
+                sonuc.append(birlesik)
+        return sonuc
+
+    def gez(bloklar, tablo_ici):
+        for b in bloklar:
+            ad = type(b).__name__
+            if ad == 'TableBlock':
+                hucreler = []
+                for satir in b:
+                    for h in satir:
+                        if h is None or h.bbox.is_empty:
+                            continue            # birleştirilmiş hücrenin örttüğü yer
+                        hiza = getattr(h.blocks[0], 'alignment', None) if len(h.blocks) else None
+                        hucreler.append({
+                            'bbox': tuple(h.bbox), 'satirlar': hucre_satirlari(h.blocks),
+                            'kenar': tuple(zip(h.border_width, (_renk(r) for r in h.border_color))),
+                            'zemin': None if h.bg_color is None else _renk(h.bg_color),
+                            # pdf2docx'in bulduğu paragraf hizası; tek satırda karar veremezse genel
+                            'yatay': {'LEFT': 'left', 'CENTER': 'center', 'RIGHT': 'right',
+                                      'JUSTIFY': 'left'}.get(getattr(hiza, 'name', '')),
+                        })
+                        gez(h.blocks, True)     # hücredeki resimler (metni hücre metninde)
+                if hucreler:
+                    tablolar.append(hucreler)
+                continue
+            if ad == 'ImageBlock':
+                resim_ekle(b)
+                continue
+            for satir in getattr(b, 'lines', ()):
+                for p in satir.spans:
+                    if isinstance(p, ImageSpan):
+                        resim_ekle(p)
+                p = parcalar(satir)
+                if not tablo_ici and ''.join(m for m, _ in p).strip():
+                    satirlar.append((tuple(satir.bbox), p))
+
+    for bolum in sayfa.sections:
+        for sutun in bolum:
+            gez(sutun.blocks, False)
+    for resim in sayfa.float_images:
+        resim_ekle(resim)
+    return {'en': sayfa.width, 'boy': sayfa.height, 'satirlar': satirlar, 'tablolar': tablolar,
+            'resimler': resimler}
+
+
+def _kume(degerler):
+    """Sıralı sınırlar; birbirine PAY'dan yakın değerler ilk değerde birleşir."""
+    sonuc = []
+    for v in sorted(degerler):
+        if not sonuc or v - sonuc[-1] > PAY:
+            sonuc.append(v)
+    return sonuc
+
+
+def _sira(sinirlar, v):
+    """`v`'nin kümelendiği sınırın sırası (_kume'nin verdiği listede)."""
+    from bisect import bisect_left
+    return min(bisect_left(sinirlar, v - PAY), len(sinirlar) - 1)
+
+
+def _satir_sinirlari(sayfa):
+    """Sayfanın satır sınırları (pt) ve her metin satırının oturduğu sınır."""
+    from bisect import bisect_left
+    ys = _kume([0.0, sayfa['boy']] + [v for t in sayfa['tablolar'] for h in t for v in (h['bbox'][1], h['bbox'][3])])
+    alt = {}
+    for i, (bbox, _) in sorted(enumerate(sayfa['satirlar']), key=lambda x: x[1][0][3]):
+        y1 = bbox[3]
+        pay = max(PAY, (bbox[3] - bbox[1]) * SATIR_BULUSMA)
+        k = bisect_left(ys, y1)
+        yakin = min((ys[j] for j in (k - 1, k) if 0 <= j < len(ys)), key=lambda b: abs(b - y1))
+        if abs(yakin - y1) <= pay:
+            alt[i] = yakin
+        else:
+            ys.insert(k, y1)
+            alt[i] = y1
+    # Excel satırı en çok 409 pt: uzun boşluk eşit parçalara bölünür (metin alttaki parçada kalır).
+    bolunmus = [ys[0]]
+    for y in ys[1:]:
+        onceki = bolunmus[-1]
+        n = int((y - onceki) // AZAMI_SATIR_PT) + 1
+        bolunmus.extend(onceki + (y - onceki) * k / n for k in range(1, n))
+        bolunmus.append(y)          # sınırın kendisi (metnin oturduğu sınır aranır)
+    return bolunmus, alt
+
+
+def _sutun_eni(pt):
+    """pt → Excel sütun eni. Dosyadaki en, varsayılan yazı tipinin rakam enine (Calibri 11, 96 dpi'de
+    7 px) bölünmüş piksel; 5 px'lik dolgu bu sayının içinde (ECMA-376 §18.3.1.13). 1'den küçük
+    en 12 px'lik birimle çizilir."""
+    px = pt * 96 / 72
+    return min(AZAMI_SUTUN_ENI, round(px / 12, 2) if px < 7 else round(px / 7, 2))
+
+
+def _belge_sayfasi(ws, sayfalar, yerel, dpi):
+    """Bütün sayfalar tek sekmede alt alta. Kaç resim gömüldüğünü döndürür."""
+    from bisect import bisect_right
+
+    from openpyxl.cell.cell import MergedCell
+    from openpyxl.cell.rich_text import CellRichText, TextBlock
+    from openpyxl.cell.text import InlineFont
+    from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, OneCellAnchor
+    from openpyxl.drawing.xdr import XDRPositiveSize2D
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+    from openpyxl.worksheet.pagebreak import Break
+
+    xs = _kume([0.0] + [s['en'] for s in sayfalar]
+               + [b[0] for s in sayfalar for b, _ in s['satirlar']]
+               + [v for s in sayfalar for t in s['tablolar'] for h in t for v in (h['bbox'][0], h['bbox'][2])])
+    for i in range(1, len(xs)):
+        ws.column_dimensions[get_column_letter(i)].width = _sutun_eni(xs[i] - xs[i - 1])
+    ws.sheet_view.showGridLines = False
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+
+    yazilan = {}            # (satır, sütun) → hücrenin özgün metni (çakışmada eklemek için)
+    gomulen = 0
+
+    def font(stil):
+        if not stil:
+            return Font(name='Arial', size=10)
+        ad, boy, kalin, egik, renk = stil
+        return Font(name=ad, size=boy, bold=kalin, italic=egik, color=renk)
+
+    def bos(r, c):
+        h = ws.cell(row=r, column=c)
+        return not isinstance(h, MergedCell) and h.value is None
+
+    def hucre_bul(r, c):
+        """(r, c) doluysa sağdaki ilk boş hücre (en çok üç adım); yoksa None."""
+        for cc in range(c, c + 4):
+            if bos(r, cc):
+                return ws.cell(row=r, column=cc)
+        return None
+
+    def yaz(r, c, metin, stil, bicimli=True):
+        """Metni hücreye yazar; sayı / tarih değeri ve sayı biçimi `deger`den."""
+        h = hucre_bul(r, c)
+        if h is None:
+            # Üst üste binen metin (olmaması beklenir): kaybolmasın, dolu hücrenin metnine eklenir.
+            log.info('çevirme: Excel hücresi dolu, metin eklendi (%d, %d)', r, c)
+            for (rr, cc), eski in yazilan.items():
+                if rr == r and cc >= c - 3 and cc <= c:
+                    h = ws.cell(row=rr, column=cc)
+                    h.value = _temiz(f'{eski} {metin}')
+                    h.data_type = 's'
+                    h.number_format = 'General'
+                    yazilan[(rr, cc)] = h.value
+                    return None
+            return None
+        v, bicim = deger(metin, yerel) if bicimli else (metin, None)
+        h.value = v
+        if isinstance(v, str):
+            h.data_type = 's'           # "=" ile başlayan metin formül olmasın
+        if bicim:
+            h.number_format = bicim
+        h.font = font(stil)
+        yazilan[(h.row, h.column)] = metin
+        return h
+
+    def icerik(r, c, satirlar):
+        """Satır satır parçalar → hücre. Tek biçimli tek satır `deger`den (sayı / tarih olabilir);
+        birden çok biçim (ör. kalın etiket + düz değer) zengin metin olur. Boşsa None."""
+        duz = _temiz('\n'.join(t for t in (''.join(m for m, _ in s).strip() for s in satirlar) if t))
+        if not duz:
+            return None
+        stiller = [st for s in satirlar for m, st in s if m.strip()]
+        if len(set(stiller)) == 1:
+            return yaz(r, c, duz, stiller[0], bicimli='\n' not in duz)
+        h = hucre_bul(r, c)
+        if h is None:
+            return yaz(r, c, duz, None, bicimli=False)      # dolu hücrenin metnine eklenir
+        bloklar = []
+        for s in satirlar:
+            satir = [[m, st] for m, st in s if m]
+            if not ''.join(m for m, _ in satir).strip():
+                continue
+            satir[0][0] = satir[0][0].lstrip()
+            satir[-1][0] = satir[-1][0].rstrip()
+            if bloklar:
+                bloklar[-1][0] += '\n'
+            for m, st in satir:
+                if bloklar and bloklar[-1][1] == st:
+                    bloklar[-1][0] += m
+                else:
+                    bloklar.append([m, st])
+        h.value = CellRichText([TextBlock(InlineFont(rFont=st[0], sz=st[1], b=st[2], i=st[3], color=st[4]),
+                                          _temiz(m)) for m, st in bloklar if m])
+        h.font = font(stiller[0])
+        yazilan[(h.row, h.column)] = duz
+        return h
+
+    def kenarlar(h):
+        ust, sag, alt, sol = (Side(style='medium' if k > 1.6 else 'thin', color=r) if k > 0 else Side()
+                              for k, r in h['kenar'])
+        return ust, sag, alt, sol
+
+    satir0 = 0              # önceki sayfaların satır sayısı
+    for sayfa in sayfalar:
+        ys, alt = _satir_sinirlari(sayfa)
+        for i in range(1, len(ys)):
+            ws.row_dimensions[satir0 + i].height = round(max(0.75, ys[i] - ys[i - 1]), 2)
+
+        for tablo in sayfa['tablolar']:
+            for h in tablo:
+                x0, y0, x1, y1 = h['bbox']
+                r0, r1 = satir0 + _sira(ys, y0) + 1, satir0 + max(_sira(ys, y0) + 1, _sira(ys, y1))
+                c0, c1 = _sira(xs, x0) + 1, max(_sira(xs, x0) + 1, _sira(xs, x1))
+                if not all(bos(r, c) for r in range(r0, r1 + 1) for c in range(c0, c1 + 1)):
+                    log.info('çevirme: tablo hücresi dolu bir yere düşüyor (%d, %d)', r0, c0)
+                    icerik(r0, c0, h['satirlar'])
+                    continue
+                hc = icerik(r0, c0, h['satirlar']) or ws.cell(row=r0, column=c0)
+                hc.alignment = Alignment(horizontal=h['yatay'], vertical='center', wrap_text=True)
+                if r1 > r0 or c1 > c0:
+                    ws.merge_cells(start_row=r0, start_column=c0, end_row=r1, end_column=c1)
+                ust, sag, alt_, sol = kenarlar(h)
+                zemin = PatternFill('solid', fgColor=h['zemin']) if h['zemin'] else None
+                for r in range(r0, r1 + 1):
+                    for c in range(c0, c1 + 1):
+                        k = ws.cell(row=r, column=c)
+                        k.border = Border(top=ust if r == r0 else Side(), bottom=alt_ if r == r1 else Side(),
+                                          left=sol if c == c0 else Side(), right=sag if c == c1 else Side())
+                        if zemin:
+                            k.fill = zemin
+
+        for i, (bbox, parcalar) in enumerate(sayfa['satirlar']):
+            r = satir0 + max(1, ys.index(alt[i]))
+            c = _sira(xs, bbox[0]) + 1
+            h = icerik(r, c, [parcalar])
+            if h is None:
+                continue
+            h.alignment = Alignment(vertical='bottom')
+            if isinstance(h.value, (int, float, datetime)):
+                # Sayı / tarih taşmaz: PDF'teki sağ kenarına kadar birleştirilir.
+                c1 = max(h.column, _sira(xs, bbox[2]))
+                if c1 > h.column and all(bos(r, cc) for cc in range(h.column + 1, c1 + 1)):
+                    ws.merge_cells(start_row=r, start_column=h.column, end_row=r, end_column=c1)
+                h.alignment = Alignment(horizontal='left', vertical='bottom')
+
+        for (x0, y0, x1, y1), bayt in sayfa['resimler']:
+            x0, y0 = max(0.0, x0), max(0.0, y0)
+            if x1 - x0 < 1 or y1 - y0 < 1:
+                continue
+            hazir = _resim_hazirla(bayt, x1 - x0, y1 - y0, dpi)
+            if not hazir:
+                continue
+            c = max(0, bisect_right(xs, x0) - 1)
+            r = max(0, bisect_right(ys, y0) - 1)
+            img = _xl_resim(*hazir)
+            img.anchor = OneCellAnchor(
+                _from=AnchorMarker(col=c, colOff=round((x0 - xs[c]) * EMU), row=satir0 + r,
+                                   rowOff=round((y0 - ys[r]) * EMU)),
+                ext=XDRPositiveSize2D(round((x1 - x0) * EMU), round((y1 - y0) * EMU)))
+            ws.add_image(img)
+            gomulen += 1
+
+        satir0 += len(ys) - 1
+        if sayfa is not sayfalar[-1]:
+            ws.row_breaks.append(Break(id=satir0))
+    return gomulen
+
+
+def excel(veri, butce=SURE_BUTCESI, azami=None):
+    """PDF → xlsx: "Belge" sekmesi (bütün belge) + tablo varsa "Tablolar" sekmesi.
+    `azami`: dosya bundan büyükse resimler daha düşük çözünürlükle yeniden yazılır."""
+    cz = _cozumle(veri, butce)
+    try:
+        sayfalar = [_sayfa_ogeleri(s) for s in cz.sayfalar()]
+        gruplar = _grupla(_tablolar(cz))
+    finally:
+        cz.cv.close()
+    if not any(s['satirlar'] or s['tablolar'] or s['resimler'] for s in sayfalar):
+        raise motor.PdfHatasi('Bu PDF\'te Excel\'e aktarılacak metin, tablo ya da resim bulunamadı.',
+                              kod='icerik_yok')
+    from openpyxl import Workbook
+
+    yerel = _yerel([''.join(m for m, _ in p) for s in sayfalar for _, p in s['satirlar']]
+                   + [''.join(m for m, _ in p) for s in sayfalar for t in s['tablolar'] for h in t
+                      for p in h['satirlar']])
+    resim_var = any(s['resimler'] for s in sayfalar)
+    for n, dpi in enumerate(RESIM_DPI):
+        kitap = Workbook()
+        kitap.properties.creator = ''
+        ws = kitap.active
+        ws.title = BELGE_ADI
+        _belge_sayfasi(ws, sayfalar, yerel, dpi)
+        if gruplar:
+            _tablolar_sayfasi(kitap, gruplar)
+        cikti = io.BytesIO()
+        kitap.save(cikti)
+        sonuc = cikti.getvalue()
+        if azami is None or len(sonuc) <= azami or not resim_var or n == len(RESIM_DPI) - 1:
+            break
+        log.info('çevirme: Excel %d bayt, resimler %d dpi ile yeniden yazılıyor', len(sonuc), RESIM_DPI[n + 1])
+    uyarilar = list(cz.uyarilar)
+    if n:
+        uyarilar.append('Excel dosyası sunucunun gönderebileceği boyuta sığsın diye resimler küçültüldü.')
+    if not cz.metin_var:
+        uyarilar.append('PDF\'te seçilebilir metin yok (taranmış belge olabilir): sayfalar Excel\'e '
+                        'resim olarak aktarıldı.')
+    return sonuc, uyarilar
