@@ -32,7 +32,9 @@ Araç çubuğunda **Vurgula** ve **Çiz** (Düz çizgi / Kalem). Kod: `public/st
 - **Word'e çevirme (pdf2docx):** saf sarı sözcük vurgusu Word vurgusu, öbür renkler ve tam
   satır aynı renkte gölgelendirme olur — ikisi de Word'de renkli zemin. Çizgi ve kalem izi
   Word'e geçmez (iki yazım yolunda da ölçüldü); arayüz Word'e çevirince bunu söyler.
-- **Excel'e çevirme:** ölçülmedi (yalnız tablolar aktarılıyor).
+- **Excel'e çevirme (1.30, ölçüldü 09.12.2026):** vurgu satırın hücresine zemin rengi olur;
+  kalem izi ve eğik çizgi resim olarak gelir, yatay ve dikey çizgi gelmez; arayüz söyler
+  (`docs/cevirme.md`).
 
 ## Vurgunun satıra oturması
 

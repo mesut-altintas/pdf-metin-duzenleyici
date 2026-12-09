@@ -578,3 +578,17 @@ def test_word_type3_yazi_tipinin_ailesi_ve_kalinligi_tanimindan():
 ])
 def test_yazi_tipi_adi_yaygin_ya_da_turune_gore_esi(ad, bayrak, beklenen):
     assert cevir.yazi_tipi_adi(ad, bayrak) == beklenen
+
+
+def test_excel_metnin_altindaki_resim_de_gelir():
+    """Üstüne metin binen resmi (kaşe, filigran) pdf2docx "yüzen" resim olarak ayrı tutuyor."""
+    doc = fitz.open()
+    p = doc.new_page()
+    p.insert_image(fitz.Rect(50, 100, 250, 200), stream=_renkli_png())
+    p.insert_text((60, 150), 'Kase ustunde yazi', fontsize=12, fontname='helv')
+    p.insert_text((60, 300), 'Alt satir', fontsize=12, fontname='helv')
+    veri = cevir.excel(doc.tobytes())[0]
+    ws = _xlsx(veri, cevir.BELGE_ADI)
+    (x, y, en, boy, _), = _resim_yerleri(veri, ws)
+    assert (x, y, en, boy) == pytest.approx((75, 100, 150, 100), abs=1.5)   # oranı korunur, kutuda ortalı
+    assert 'Kase ustunde yazi' in {c.value for r in ws.iter_rows() for c in r}

@@ -1,4 +1,4 @@
-# Word / Excel'e çevirme (1.18)
+# Word / Excel'e çevirme (1.18; Excel'e bütün belge 1.30)
 
 Kod: `pdf_duzenle/cevir.py` (Flask'sız), uç `POST /api/cevir` (`pdf_duzenle/rotalar.py`),
 arayüz `public/static/editor.js` ("Word / Excel'e çevirme" bölümü). Testler
@@ -10,6 +10,7 @@ arayüz `public/static/editor.js` ("Word / Excel'e çevirme" bölümü). Testler
 |---|---|
 | Kota | Çevirme aylık belge hakkından sayılır, üretimle aynı parmak iziyle: aynı belgeyi o ay düzenleyip hem Word'e hem Excel'e çevirmek tek hak. Başarısız çevirme sayılmaz; dolu kotada çevirme hiç çalışmaz. |
 | Excel düzeni | Tek çalışma sayfası ("Tablolar"). Sayfalara bölünmüş aynı tablo birleşir, tekrarlanan başlık satırı atlanır. Tutar, tarih ve yüzde gerçek sayı / tarih hücresi olur. |
+| Excel'e bütün belge (09.12.2026) | Metin, tablo ve resimler sayfadaki yerlerinde aktarılır; bütün sayfalar tek "Belge" sekmesinde alt alta. Tablo varsa yukarıdaki birleşik tablolar ikinci "Tablolar" sekmesinde kalır; tek "Excel'e çevir" düğmesi, kullanıcı seçim yapmaz. |
 | Değişiklikler | Ekranda ne görünüyorsa o çevrilir: değişiklik varsa sunucu önce PDF'i üretir (`motor.uygula`), sonra çevirir. Değişiklik yoksa yüklenen dosya olduğu gibi çevrilir. |
 | Paket boyutu | Büyük paket (aşağıda) ve soğuk açılış bedeli kabul edildi; yavaşlık hissedilirse OpenCV'siz hafif paket ya da ayrı servis sonra konuşulur. |
 
@@ -78,7 +79,7 @@ Automation" anahtarı açar — açılırsa ölçümden sonra iptal edilir
   tablo olarak geliyor; metinle hizaları kayabiliyor. pdf2docx'in yapısı gereği; web
   sayfası düzeni Word'ün akan metin düzenine birebir oturmuyor.
 
-## Excel
+## Excel: "Tablolar" sekmesi (1.18)
 
 - Tablo: en az 2 satır ve 2 sütun (çerçeveli tek hücreli metin kutusu tablo sayılmaz).
 - Birleştirme: sütun sayısı aynı ve (a) ilk satırı grubun başlığıyla aynı (başka
@@ -95,7 +96,88 @@ Automation" anahtarı açar — açılırsa ölçümden sonra iptal edilir
 - Para birimi biçime yazılır (`#,##0.00 "TL"`, `"$"#,##0.00`); parantezli tutar eksi;
   "%18" → 0,18 (`0%`).
 - `=` ile başlayan metin formül olmaz (hücre türü açıkça metin).
-- Tablo yoksa hata (kod `tablo_yok`): "Metni almak için Word'e çevirin."
+- 1.30'a kadar tablo yoksa hata veriyordu (kod `tablo_yok`; canlıda 26.11.2026'da bir kez, 3,5 MB'lık
+  belgede). 1.30'dan beri tablo yoksa dosyada yalnız "Belge" sekmesi olur.
+
+## Excel: "Belge" sekmesi — bütün belge (1.30)
+
+Kod: `cevir._sayfa_ogeleri` (pdf2docx'in çözümlemesinden düz veri), `_belge_sayfasi` (yerleşim),
+`excel` (sekmeler, boyut sınırı). Çözümleme Word ve "Tablolar" ile aynı (`_cozumle`), bir kez yapılır.
+
+### Yerleşim
+
+- Satır ve sütun sınırları sayfadaki konumlardan (pt). **Sütunlar bütün belgede ortak**, satırlar
+  sayfa sayfa; her PDF sayfasının sonunda yazdırma sayfa sonu (Excel'den yazdırınca sayfalar
+  PDF'teki gibi bölünür, sayfa enine sığdırılır). Kılavuz çizgileri kapalı.
+- Satır yüksekliği pt (Excel'in birimi). Sütun eni: dosyadaki en = piksel / 7 (Calibri 11'in rakam
+  eni; 5 px dolgu bu sayının içinde, ECMA-376 §18.3.1.13), 7 px'ten dar sütun 12 px'lik birimle.
+  İlk yazımda dolgu iki kez düşülmüştü, her sütun ~4 pt dar çıkıyordu; resim konumu testi
+  yakaladı (`test_excel_belge_resim_pdfteki_yerinde_ve_boyunda`).
+- **Metin satırı** başladığı sütunda, alt kenarının düştüğü satırdaki hücreye (alta yaslı) yazılır;
+  sağdaki boş hücrelere taşar. Satır sınırları tablo kenarları + metin satırlarının alt kenarları.
+  Yan yana iki satırın alt kenarı satır boyunun üçte birinden yakınsa aynı sınırda buluşur
+  (`SATIR_BULUSMA`): yoksa aradaki ince satır metni Excel'de keser.
+- Excel satırı en çok 409 pt: daha uzun boşluk eşit parçalara bölünür (`AZAMI_SATIR_PT` = 400).
+- **Tablo hücresi** ızgaraya oturur; birden çok satır / sütun kaplıyorsa birleştirilir. Kenar çizgisi
+  (kalınlık > 1,6 pt kalın), zemin rengi ve paragraf hizası (pdf2docx'in bulduğu sol / orta / sağ)
+  PDF'teki gibi. Hücre metni görünen satır satır (`\n`, satır kaydırma açık); aynı hizadaki satır
+  parçaları (ör. düzenlenen sözcük ayrı satır nesnesi olur) tek satırda birleşir.
+- **Biçim:** tek biçimli satırın yazı tipi, boyu, kalınlığı, eğimi ve rengi hücreye; satırda birden
+  çok biçim varsa (kalın etiket + düz değer, mavi bağlantı sözcüğü) zengin metin. Yazı tipi adı
+  Word'deki gibi yaygın bir eşine çevrilir (`yazi_tipi_adi`).
+- **Sayı / tarih:** tek biçimli tek satır `deger`den geçer (Tablolar ile aynı kural; belgenin yereli
+  bütün metinden). Tek başına tutar / tarih Excel'de taşmadığı için ("####") PDF'teki sağ kenarına
+  kadar birleştirilir, sola yaslı. `=` ile başlayan metin formül olmaz.
+- Aynı hücreye düşen iki metin (olmaması beklenir) sağdaki ilk boş hücreye (en çok üç adım), yer yoksa
+  dolu hücrenin metnine eklenir: metin düşmez (`test_excel_ayni_yere_dusen_metin_kaybolmaz`).
+- **Resim** hücreye bağlı (`OneCellAnchor`): hücre içi kayıklığı ve boyutu pt'den; hücre
+  boyutları değişse de resmin boyu değişmez. Kaynaklar: satır içi resim, resim bloğu, tablo
+  hücresindeki resim ve üstüne metin binen "yüzen" resim (kaşe, filigran). pdf2docx eğrili
+  vektör çizimleri (logo, grafik, kalem izi, eğik çizgi) zaten resme çeviriyor; onlar da gelir.
+
+### Resimler ve dosya boyutu
+
+- pdf2docx her resmi PNG veriyor (fotoğraf PNG'de JPEG'in birkaç katı). Görüneceği boyutta 200 dpi'den
+  büyükse küçültülür; saydamsız ve 30 KB'tan büyük PNG, daha küçükse JPEG (kalite 85) olur;
+  saydam resim PNG kalır.
+- Dosya yanıt sınırını (4,4 MB, uç `azami` olarak verir) aşarsa resimler 150, 100, 72 dpi ile
+  yeniden yazılır (çözümleme yinelenmez); kullanıcıya "resimler küçültüldü" uyarısı. 72 dpi'de de
+  sığmazsa uç bugünkü gibi 413 ("Excel dosyası N MB; … sınırı aşıyor") döner.
+- **Pillow eklenmedi:** openpyxl Pillow'u yalnız resmin biçimini ve boyutunu okumak için çağırıyor;
+  ikisi PyMuPDF'ten biliniyor (`_xl_resim`). Paket boyutu değişmedi.
+- Seçilebilir metni olmayan (taranmış) belge: sayfa resmi gelir, uyarı "sayfalar Excel'e resim olarak
+  aktarıldı" (OCR yok). Hiçbir sayfada metin, tablo ya da resim yoksa hata, kod `icerik_yok`.
+
+### Ölçümler (09.12.2026, bu Mac; sunucu ~3 kat yavaş, 26.11 ölçümü)
+
+| Belge | PDF | Excel | Süre |
+|---|---|---|---|
+| Resimli rapor (logo, fotoğraf, grafik, tablo; 2 sayfa) | 2,1 MB | 32 KB | 0,3 sn |
+| Chrome ekstresi (3 sayfa, 110 hareket) | 201 KB | 12 KB | 1,0 sn |
+| Chrome faturası | 70 KB | 6 KB | < 0,1 sn |
+| 3 sayfa sıkışmayan fotoğraf (en kötü durum) | 10,3 MB | 200 dpi 11,3 MB → 150 dpi 4,8 MB → 100 dpi 1,7 MB | 3,3 sn |
+| Taranmış tek sayfa | 1,1 MB | 1,2 MB | 0,2 sn |
+
+Microsoft Excel'de (Mac) açılıp bakıldı: rapor, fatura ve ekstrede metin, tablo, resimler ve grafik
+yerinde; faturadaki çerçeveli kutu üç satır, etiketler kalın, zemin renkli. (Mac'in hızlı önizlemesi
+xlsx'teki resimleri göstermiyor.)
+
+### Düzenleyicideki işaretler (ölçüldü 09.12.2026)
+
+- Vurgu: pdf2docx dolgulu dikdörtgeni tek hücreli tablo sayıyor; satırın hücresi vurgu renginde
+  zeminle gelir (sözcüğün bir kısmı vurgulansa da bütün hücre).
+- Kalem izi ve eğik çizgi resim olarak gelir; **yatay ve dikey çizgi gelmez** (pdf2docx onları tablo /
+  metin çizgisi sayıp resme çevirmiyor). Arayüz Excel'e çevirince çizgi varsa bunu söyler.
+
+### Sınırlar
+
+- Tablo dışındaki çizgiler (ayırıcı çizgi) ve yalnız dikdörtgenlerden çizilmiş grafik (sütun grafiği)
+  aktarılmaz. Üstünde yazı olan dolgulu şerit ise tek hücreli tablo sayılır, yazı zemin rengiyle
+  gelir (beyaz yazı okunur). Üçü de ölçüldü, 09.12.2026.
+- Paragrafın her satırı ayrı hücre (Excel'de sayfa düzeni böyle korunuyor).
+- Excel'in yazı tipi PDF'tekinden geniş olabilir: komşu hücre doluysa satırın sonu kesik görünür.
+- Sağa yaslı metin başladığı yerden yazılır (sola yaslı).
+- İç içe tablonun hücreleri dış hücrenin içinde satır satır metin olur.
 
 ## Ekranda bekleme göstergesi
 
@@ -116,11 +198,13 @@ Kullanıcı (27.11.2026): büyük dosyada yalnız düğme pasifleşiyor, işin s
 
 ## Kullanım kaydı
 
-Olay türleri `word`, `excel`; yeni hata kodları `tablo_yok`, `sure`. Yönetim > Kullanım'da
+Olay türleri `word`, `excel`; hata kodları `tablo_yok` (1.30'a kadar), `sure`, `icerik_yok` (1.30). Yönetim > Kullanım'da
 "Çevrilen" sütunu. Dosya adı ve içerik yine yazılmaz.
 
 ## Açık
 
+- Excel'e bütün belge (1.30) sunucuda ölçülmedi: çözümleme 1.18'deki gibi, yazım ve resim
+  küçültme bu Mac'te en çok 3,3 sn (sıkışmayan fotoğraf); 30 sayfalık ekstrede süre canlıda izlenmeli.
 - Gerçek kullanıcı belgeleriyle kalite (özellikle çok sütunlu düzen ve grafikli
   belgeler Word'de) canlıda henüz denenmedi.
 - Soğuk açılış bedeli (~1,5 sn) kullanım verisiyle izlenmeli.
