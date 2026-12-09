@@ -17,6 +17,7 @@ import io
 import logging
 import re
 import time
+import unicodedata
 from datetime import datetime
 
 from pdf_duzenle import motor
@@ -82,15 +83,24 @@ _ALT_KUME = re.compile(r'^[A-Z]{6}\+')
 
 
 def yazi_tipi_adi(ad, bayrak):
-    """Word'e yazılacak yazı tipi: yaygınsa kendisi ("Calibri-Bold", "TimesNewRomanPSMT" de
-    tanınır), değilse türüne göre yaygın bir eşi."""
+    """Word'e / Excel'e yazılacak yazı tipi: yaygınsa kendisi ("Calibri-Bold", "TimesNewRomanPSMT" de
+    tanınır), adı yaygın bir aileyle başlıyorsa o aile ("ArialUnicodeMS" → Arial), değilse türüne
+    göre yaygın bir eşi."""
     temiz = _ALT_KUME.sub('', ad or '').strip()
     kok = re.sub(r'(PS)?MT$', '', re.split(r'[-,]', temiz)[0])
     for aday in (temiz, kok, re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', kok)):
         if aday.lower() in YAYGIN_YAZI_TIPLERI:
             return YAYGIN_YAZI_TIPLERI[aday.lower()]
-    kucuk = temiz.lower()
-    if bayrak & _ESEN or any(k in kucuk for k in ('mono', 'courier', 'code', 'consol')):
+    # Sözcüklerine ayrılmış ad: "ArialUnicodeMS" → Arial, Unicode, MS. Tür sözcükleri de bunlardan
+    # aranır: ölçüldü 10.12.2026, "Unicode" içindeki "code" ArialUnicodeMS'li PDF'leri (iText'in sık
+    # kullandığı yazı tipi) 1.19'dan beri Courier New'e düşürüyordu.
+    sozcukler = re.findall(r'[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+', kok)
+    for n in range(len(sozcukler) - 1, 0, -1):
+        aile = ' '.join(sozcukler[:n]).lower()
+        if aile in YAYGIN_YAZI_TIPLERI:
+            return YAYGIN_YAZI_TIPLERI[aile]
+    kucuk = [s.lower() for s in sozcukler]
+    if bayrak & _ESEN or any(s in ('mono', 'courier', 'code') or s.startswith('consol') for s in kucuk):
         return 'Courier New'
     if bayrak & _TIRNAKLI or (any(k in kucuk for k in ('serif', 'times', 'roman', 'georgia', 'garamond'))
                               and 'sans' not in kucuk):
@@ -159,6 +169,88 @@ def _type3_duzelt(doc, bloklar):
     return bloklar
 
 
+def _harfleri_birlestir(bloklar):
+    """Ayrışık yazılmış harfi tek harfe birleştirir: "O" + U+0308 → "Ö", "s" + U+0327 → "ş" (NFC).
+
+    Ölçüldü 10.12.2026: kullanıcının bir PDF'inde dört sözcük ayrışık (yapıştırılmış metin olabilir);
+    MuPDF işareti ayrı karakter veriyor, Excel ayrı işaret gösteriyor, aranınca bulunmuyordu.
+    Ham karakter düzeyinde yapılır: Word de Excel de bu çözümlemeden yazılır."""
+    for b in bloklar:
+        for satir in b.get('lines', ()):
+            onceki = None
+            for parca in satir.get('spans', ()):
+                kalan = []
+                for k in parca.get('chars', ()):
+                    c = k.get('c') or ''
+                    if c and onceki is not None and all(unicodedata.combining(x) for x in c):
+                        onceki['c'] = unicodedata.normalize('NFC', onceki['c'] + c)
+                        a, b_ = onceki.get('bbox'), k.get('bbox')
+                        if a and b_:
+                            onceki['bbox'] = (min(a[0], b_[0]), min(a[1], b_[1]), max(a[2], b_[2]), max(a[3], b_[3]))
+                        continue
+                    kalan.append(k)
+                    if c:
+                        onceki = k
+                parca['chars'] = kalan
+    return bloklar
+
+
+def _hucre_tasmalari(cv):
+    """Tablo hücresine komşu hücreden taşan karakterleri ayıklar.
+
+    Ölçüldü 10.12.2026: miktar "1"in ardındaki boşluk sütun çizgisini 4 pt aşınca pdf2docx satırı
+    ("1 $12,500.00") yan hücreye de koyuyordu; fiyat sayı olmuyordu (Word, Tablolar, Belge).
+    Karakter, ortası başka bir hücrenin içindeyse o hücreye aittir ve buradan atılır; hiçbir
+    hücreye düşmüyorsa (tablonun dışına taşan yazı) yerinde kalır."""
+    from pdf2docx.text.TextSpan import TextSpan
+
+    def tablolar(bloklar):
+        for b in bloklar:
+            if type(b).__name__ == 'TableBlock':
+                yield b
+                for satir in b:
+                    for h in satir:
+                        if h is not None and not h.bbox.is_empty:
+                            yield from tablolar(h.blocks)
+
+    def icinde(r, x, y, pay=0.5):
+        return r[0] - pay <= x <= r[2] + pay and r[1] - pay <= y <= r[3] + pay
+
+    for sayfa in cv.pages:
+        if not sayfa.finalized:
+            continue
+        for bolum in sayfa.sections:
+            for sutun in bolum:
+                for t in tablolar(sutun.blocks):
+                    hucreler = [h for satir in t for h in satir if h is not None and not h.bbox.is_empty]
+                    for h in hucreler:
+                        kendi = tuple(h.bbox)
+                        baskalari = [tuple(o.bbox) for o in hucreler if o is not h]
+                        for b in h.blocks:
+                            for satir in getattr(b, 'lines', None) or ():
+                                degisti = False
+                                for p in satir.spans:
+                                    if not isinstance(p, TextSpan) or not p.chars:
+                                        continue
+                                    kalan = []
+                                    for k in p.chars:
+                                        x, y = (k.bbox[0] + k.bbox[2]) / 2, (k.bbox[1] + k.bbox[3]) / 2
+                                        if icinde(kendi, x, y, 0.5) or not any(icinde(o, x, y, 0) for o in baskalari):
+                                            kalan.append(k)
+                                    if len(kalan) != len(p.chars):
+                                        p.chars = kalan
+                                        if kalan:
+                                            p.update_bbox(p.cal_bbox())
+                                        degisti = True
+                                if degisti:
+                                    kutu = None
+                                    for p in satir.spans:
+                                        if isinstance(p, TextSpan) and p.chars:
+                                            kutu = p.bbox if kutu is None else kutu | p.bbox
+                                    if kutu is not None:
+                                        satir.update_bbox(kutu)
+
+
 def _yazi_yamalari():
     from pdf2docx.image.ImageSpan import ImageSpan
     from pdf2docx.page.RawPageFitz import RawPageFitz
@@ -184,7 +276,7 @@ def _yazi_yamalari():
     asil_metin = RawPageFitz._preprocess_text
 
     def preprocess_text(self, **ayar):
-        return _type3_duzelt(self.page_engine.parent, asil_metin(self, **ayar))
+        return _harfleri_birlestir(_type3_duzelt(self.page_engine.parent, asil_metin(self, **ayar)))
     RawPageFitz._preprocess_text = preprocess_text
 
     asil_bicim = TextSpan._set_text_format
@@ -283,6 +375,7 @@ def _cozumle(veri, butce=SURE_BUTCESI):
         raise motor.PdfHatasi('PDF çevrilemedi: hiçbir sayfanın düzeni okunamadı.', kod='pdf')
     if atlanan:
         uyarilar.append('Şu sayfalar çevrilemedi ve dosyada yok: ' + ', '.join(map(str, atlanan)) + '.')
+    _hucre_tasmalari(cv)
     return _Cozum(cv, uyarilar, metin_var)
 
 

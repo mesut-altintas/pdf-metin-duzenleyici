@@ -582,6 +582,15 @@ def test_word_type3_yazi_tipinin_ailesi_ve_kalinligi_tanimindan():
     ('Roboto Slab', 4, 'Times New Roman'),
     ('PT Sans', 0, 'Arial'),
     ('', 0, 'Arial'),
+    # iText'in sık kullandığı ArialUnicodeMS: "Unicode" içindeki "code" Courier New'e düşürüyordu (1.19–1.30).
+    ('OMERTA+ArialUnicodeMS', 4, 'Arial'),
+    ('ArialUnicodeMS', 0, 'Arial'),
+    ('HelveticaNeue-Light', 0, 'Helvetica Neue'),
+    ('ArialNarrow-Bold', 16, 'Arial Narrow'),
+    ('SourceCodePro-Regular', 0, 'Courier New'),
+    ('FiraCode', 0, 'Courier New'),
+    ('DejaVuSansMono', 0, 'Courier New'),
+    ('UnicodeSans', 0, 'Arial'),
 ])
 def test_yazi_tipi_adi_yaygin_ya_da_turune_gore_esi(ad, bayrak, beklenen):
     assert cevir.yazi_tipi_adi(ad, bayrak) == beklenen
@@ -599,3 +608,79 @@ def test_excel_metnin_altindaki_resim_de_gelir():
     (x, y, en, boy, _), = _resim_yerleri(veri, ws)
     assert (x, y, en, boy) == pytest.approx((75, 100, 150, 100), abs=1.5)   # oranı korunur, kutuda ortalı
     assert 'Kase ustunde yazi' in {c.value for r in ws.iter_rows() for c in r}
+
+
+# ---------------------------------------------------------------- ayrışık harf, taşan karakter (1.31)
+
+def _metin_word(veri):
+    return ''.join(p.text for p in _docx(veri).paragraphs) + ''.join(
+        c.text for t in _docx(veri).tables for r in t.rows for c in r.cells)
+
+
+def test_ayrisik_harf_tek_harfe_birlesir_word_ve_excel():
+    """Ölçüldü 10.12.2026: kullanıcının bir PDF'inde "O" + U+0308 gibi ayrışık harfler; Excel işareti ayrı
+    gösteriyordu, aramada bulunmuyordu. MuPDF ayrışık yazılmış metni ayrışık verir (htmlbox da öyle yazar)."""
+    import unicodedata
+    ayrisik = 'O\u0308rnek go\u0308ru\u0308s\u0327 ve o\u0308lc\u0327u\u0308m'
+    doc = fitz.open()
+    p = doc.new_page()
+    p.insert_htmlbox(fitz.Rect(50, 50, 500, 100), ayrisik)
+    veri = doc.tobytes()
+    assert sum(map(unicodedata.combining, fitz.open(stream=veri)[0].get_text())) > 0   # kaynak gerçekten ayrışık
+    beklenen = unicodedata.normalize('NFC', ayrisik)
+    hucreler = [c.value for r in _xlsx(cevir.excel(veri)[0], cevir.BELGE_ADI).iter_rows() for c in r if c.value]
+    assert hucreler == [beklenen]
+    word = _metin_word(cevir.word(veri)[0])
+    assert beklenen in word and not any(unicodedata.combining(ch) for ch in word)
+
+
+def _tasan_bosluklu_tablo():
+    """iText gibi: miktar ve fiyat tek metin nesnesinde, aradaki boşluk (TJ) sütun çizgisinin üstünde.
+    MuPDF ikisini boşluklu tek satır veriyor; pdf2docx o satırı fiyat hücresine de koyuyordu."""
+    doc = fitz.open()
+    p = doc.new_page()
+    sinir = 170.0
+    p.insert_text((0, 0), ' ', fontsize=1, fontname='helv')          # yazı tipini sayfaya kaydeder
+    ek = []
+    for i, satir in enumerate([['Miktar', 'Fiyat'], ['10', '$20,000.00'], ['1', '$12,500.00']]):
+        y = 150 + (i + 1) * 22 - 7
+        for j in range(2):
+            p.draw_rect(fitz.Rect(50 + j * 120, 150 + i * 22, 50 + (j + 1) * 120, 150 + (i + 1) * 22),
+                        color=(0, 0, 0), width=0.8)
+        x0 = sinir - 3.8 - fitz.get_text_length(satir[0], 'helv', 10)
+        ek.append(f'BT /helv 10 Tf 1 0 0 1 {x0:.2f} {842 - y:.2f} Tm [({satir[0]}) -600 ({satir[1]})] TJ ET')
+    xref = p.get_contents()[-1]
+    doc.update_stream(xref, doc.xref_stream(xref) + ('\n' + '\n'.join(ek)).encode())
+    return doc.tobytes()
+
+
+def test_komsu_hucreye_tasan_karakter_o_hucreye_yazilmaz():
+    veri = _tasan_bosluklu_tablo()
+    xlsx = cevir.excel(veri)[0]
+    assert [[c.value for c in r] for r in _xlsx(xlsx).iter_rows()] == [
+        ['Miktar', 'Fiyat'], [10, 20000], [1, 12500]]
+    belge = [c.value for r in _xlsx(xlsx, cevir.BELGE_ADI).iter_rows() for c in r if c.value is not None]
+    assert belge == ['Miktar', 'Fiyat', 10, 20000, 1, 12500]
+    hucreler = [c.text.strip() for t in _docx(cevir.word(veri)[0]).tables for r in t.rows for c in r.cells]
+    assert hucreler == ['Miktar', 'Fiyat', '10', '$20,000.00', '1', '$12,500.00']
+
+
+def test_hicbir_hucreye_dusmeyen_karakter_atilmaz():
+    """Ortası başka bir hücrede olan karakter atılır; hiçbir hücreye düşmeyen (tablonun dışı) kalır.
+    pdf2docx tablo dışına taşan yazıyı hücreye zaten koymuyor (ölçüldü 10.12.2026); kural bu yüzden
+    gerçek çözümleme nesnesine elle eklenen karakterle sınanır."""
+    from pdf2docx.text.Char import Char
+    from pdf2docx.text.TextSpan import TextSpan
+    cz = cevir._cozumle(_tasan_bosluklu_tablo())
+    try:
+        tablo = next(b for s in cz.sayfalar() for bl in s.sections for st in bl for b in st.blocks
+                     if type(b).__name__ == 'TableBlock')
+        fiyat = list(tablo)[2][1]                                   # son satırın Fiyat hücresi
+        parca = next(p for b in fiyat.blocks for l in b.lines for p in l.spans if isinstance(p, TextSpan) and p.chars)
+        y0, y1 = parca.chars[0].bbox[1], parca.chars[0].bbox[3]
+        parca.chars.append(Char({'c': 'X', 'bbox': (300, y0, 305, y1)}))     # tablonun sağında (sınır 290)
+        parca.chars.append(Char({'c': 'Y', 'bbox': (100, y0, 105, y1)}))     # Miktar hücresinin içinde
+        cevir._hucre_tasmalari(cz.cv)
+        assert parca.text.endswith('X') and 'Y' not in parca.text
+    finally:
+        cz.cv.close()

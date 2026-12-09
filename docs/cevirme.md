@@ -179,6 +179,30 @@ xlsx'teki resimleri göstermiyor.)
 - Sağa yaslı metin başladığı yerden yazılır (sola yaslı).
 - İç içe tablonun hücreleri dış hücrenin içinde satır satır metin olur.
 
+## Bir kullanıcı PDF'inde üç kusur (1.31, ölçüldü 10.12.2026)
+
+Kullanıcı 1.30'da bir PDF'i (iText 2.0.8 ile üretilmiş, yazı tipi ArialUnicodeMS) Excel'e çevirdi:
+"garip bir karakter çıkıyor". Üçü de Word'de de vardı; düzeltmeler çözümlemede, ikisine birden.
+
+- **Ayrışık harf.** Teklif metninde dört sözcük ayrışık yazılmış ("O" + U+0308 birleşen iki nokta,
+  "s" + U+0327). MuPDF işareti ayrı karakter veriyor; Excel ayrı işaret gösteriyor, sözcük aramada
+  bulunmuyordu. PDF'in kendisinde de büyük "Ö" noktasız "O" görünüyor: kaynak, PDF'i üreten
+  sistemdeki metin (yapıştırılmış olabilir). `_harfleri_birlestir`: ham karakter düzeyinde,
+  birleşen işaret önceki harfe NFC ile katılır ("Ö", "ş"), kutusu birleşir.
+- **Yazı tipi.** `yazi_tipi_adi` "ArialUnicodeMS"in içindeki "code"u ("Uni**code**") programcı yazı
+  tipi sayıp Courier New veriyordu — Word'de 1.19'dan beri, bu yazı tipli her PDF daktilo
+  yazısıyla geliyordu; Courier geniş olduğu için yan hücre doluysa satır sonu kesik görünüyordu.
+  Ad sözcüklerine ayrılır ("Arial", "Unicode", "MS"); yaygın bir aileyle başlayan ad o aile olur,
+  tür sözcükleri (mono, courier, code, consol…) ayrı sözcük olarak aranır.
+- **Komşu hücreye taşan karakter.** Miktar "1" ile fiyat aynı metin nesnesinde; MuPDF aradaki 8 pt'lik
+  boşluğu bir boşluk karakteri yapıp ikisini tek satır veriyor, boşluk sütun çizgisini aşıyor.
+  pdf2docx satırı Miktar'a ve fiyat hücresine de koyuyordu: "1 $12,500.00", sayı değil (Tablolar,
+  Belge, Word). `_hucre_tasmalari` (çözümlemeden sonra): karakterin ortası başka bir hücredeyse o
+  hücreye aittir, buradan atılır; hiçbir hücreye düşmüyorsa kalır. pdf2docx tablo dışına taşan
+  yazıyı hücreye zaten koymuyor (ölçüldü); bu ikinci kural güvence, testi elle eklenen karakterle.
+  Sentetik çoğaltma: `TJ` dizisinde -600 boşluk (`_tasan_bosluklu_tablo`); ayrı `Tj`/`Td` ile
+  MuPDF satırları birleştirmiyor, kusur çıkmıyor.
+
 ## Ekranda bekleme göstergesi
 
 Kullanıcı (27.11.2026): büyük dosyada yalnız düğme pasifleşiyor, işin sürdüğü görülmüyor.
