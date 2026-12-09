@@ -320,6 +320,35 @@ def test_excel_belge_sayfalar_alt_alta_sirayla_ve_sayfa_sonu():
     ikinci = sum(ws.row_dimensions[i].height for i in range(kesme[0] + 1, satir['Ikinci sayfa'] + 1))
     assert 80 <= ikinci <= 88
     assert not ws.sheet_view.showGridLines
+    # 2. sayfadaki ~640 pt'lik alt boşluk Excel'in satır sınırını (409 pt) aşmaz, bölünür.
+    assert max(ws.row_dimensions[i].height for i in range(1, ws.max_row + 1)) <= 409
+
+
+def test_excel_yan_yana_kayik_satirlar_ayni_satirda_metin_kesilmez():
+    """Yan yana iki satırın alt kenarı 3 pt kayık: ayrı satır sınırı olsa sağdaki metin 3 pt'lik
+    satıra düşer, Excel'de kesilir."""
+    doc = fitz.open()
+    p = doc.new_page()
+    p.insert_text((50, 100), 'Sol etiket', fontsize=10, fontname='helv')
+    p.insert_text((300, 103), 'Sag deger', fontsize=10, fontname='helv')
+    ws = _xlsx(cevir.excel(doc.tobytes())[0], cevir.BELGE_ADI)
+    h = {c.value: c for r in ws.iter_rows() for c in r if c.value is not None}
+    assert h['Sol etiket'].row == h['Sag deger'].row
+    assert ws.row_dimensions[h['Sag deger'].row].height >= 10
+
+
+def test_excel_ayni_yere_dusen_metin_kaybolmaz():
+    """Üst üste binen iki satır (olmaması beklenir): ikincisi sağdaki boş hücreye, yer yoksa
+    dolu hücrenin metnine eklenir; metin düşmez."""
+    import openpyxl
+    stil = ('Arial', 10.0, False, False, '000000')
+    kutu = (50.0, 90.0, 120.0, 102.0)
+    sayfa = {'en': 595.0, 'boy': 842.0, 'tablolar': [], 'resimler': [],
+             'satirlar': [(kutu, [(f'metin {i}', stil)]) for i in range(6)]}
+    ws = openpyxl.Workbook().active
+    cevir._belge_sayfasi(ws, [sayfa], 'tr', 200)
+    hepsi = ' '.join(str(c.value) for r in ws.iter_rows() for c in r if c.value is not None)
+    assert all(f'metin {i}' in hepsi for i in range(6))
 
 
 def test_excel_belge_tablo_izgarada_kenarli_tutar_sayi():
