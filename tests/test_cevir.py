@@ -422,6 +422,11 @@ def test_excel_taranmis_belge_resim_olarak_uyarir():
     assert not any(c.value is not None for r in ws.iter_rows() for c in r)
 
 
+def _medya_boyu(veri):
+    with zipfile.ZipFile(io.BytesIO(veri)) as z:
+        return sum(i.file_size for i in z.infolist() if i.filename.startswith('xl/media/'))
+
+
 def _fotografli_pdf():
     doc = fitz.open()
     p = doc.new_page()
@@ -440,9 +445,11 @@ def test_excel_fotograf_jpeg_ve_sinir_asilinca_kucultulur():
     # Yer ve boyut değişmez; yalnız çözünürlük.
     assert _resim_yerleri(kucuk, _xlsx(kucuk, cevir.BELGE_ADI))[0][:4] == pytest.approx(
         _resim_yerleri(tam, _xlsx(tam, cevir.BELGE_ADI))[0][:4])
-    # Hiç sığmıyorsa en küçük çözünürlükle döner (sınırı uç söyler, 413).
+    # Hiç sığmıyorsa en küçük çözünürlükle döner (sınırı uç söyler, 413). Dosyanın kendisi değil
+    # gömülü resim karşılaştırılır: kitabın kayıt saati yüzünden aynı içerik 1 bayt oynayabiliyor.
     en_kucuk, uyari = cevir.excel(veri, azami=1)
-    assert len(en_kucuk) <= len(kucuk) and any('küçültüldü' in u for u in uyari)
+    assert _medya_boyu(en_kucuk) <= _medya_boyu(kucuk) < _medya_boyu(tam)
+    assert any('küçültüldü' in u for u in uyari)
 
 
 def test_excel_saydam_resim_png_kalir():
